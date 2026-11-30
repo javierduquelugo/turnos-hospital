@@ -320,9 +320,9 @@ describe('CuadranteStore', () => {
 
     const resCob = store.resumenCoberturaPorTurnoYDia();
     const filaM8 = resCob.filasTurnos.find((f) => f.codigoTurno === 'M8')!;
-    expect(filaM8.dias[3].estado).toBe('ROJO');     // 1 < min 2
-    expect(filaM8.dias[4].estado).toBe('AMARILLO'); // min 2 <= 2 < esp 3
-    expect(filaM8.dias[5].estado).toBe('VERDE');    // 4 >= esp 3
+    expect(filaM8.dias[3].estado).toBe('ROJO');     // 1 < meta 3
+    expect(filaM8.dias[4].estado).toBe('ROJO');     // 2 < meta 3 (meta unica unificada)
+    expect(filaM8.dias[5].estado).toBe('VERDE');    // 4 >= meta 3
     expect(filaM8.dias[5].exceso).toBe(1);          // +1 adicional
 
     expect(store.empresasPendientesEnCuadrante().map((e) => e.codigo)).toEqual(['NUEVA_SAS']);

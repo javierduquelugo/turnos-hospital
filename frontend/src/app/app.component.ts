@@ -428,6 +428,7 @@ export class AppComponent implements OnInit {
       this.notificacion.mostrar('ℹ️ La gestión de servicios de apoyo requiere el permiso TurnosConfiguracionAdmin.');
       return;
     }
+    this.catalogos.cargarServicioParaEdicion(this.catalogos.servicioActual());
     this.vistaActual.set('GESTION_SERVICIOS');
   }
 

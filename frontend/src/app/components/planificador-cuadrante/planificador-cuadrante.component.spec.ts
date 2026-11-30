@@ -140,7 +140,7 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     expect(component.obtenerSubtextoHorarioPaleta(turnosMock[2])).toBe('Novedad Intranet');
   });
 
-  it('no renderiza filas separadoras de cargo ni texto de cargo en las filas del cuadrante y muestra solo la empresa sin horas', () => {
+  it('no renderiza filas separadoras de cargo ni chip de empresa en el cuadrante y muestra la columna de meta efectiva sin h al lado del nombre', () => {
     component.filasCuadrante = [
       {
         empleado: {
@@ -178,9 +178,9 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     const empRowText = el.querySelector('tbody tr')?.textContent || '';
     expect(empRowText).toContain('Ana Pérez');
     expect(empRowText).not.toContain('Enfermería');
-    const empresaChip = el.querySelector('.emp-empresa-chip')?.textContent?.trim() || '';
-    expect(empresaChip).toBe('ESE');
-    expect(empresaChip).not.toContain('44h');
+    expect(el.querySelector('.emp-empresa-chip')).toBeNull();
+    const metaEfectivaVal = el.querySelector('tbody .col-meta-efectiva .meta-efectiva-val')?.textContent?.trim() || '';
+    expect(metaEfectivaVal).toBe('180');
   });
 
   it('ubica los botones de deshacer y rehacer en la paleta derecha (compacta y extendida) y no en la barra superior', () => {

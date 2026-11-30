@@ -907,9 +907,9 @@ export class CuadranteStore {
           nombreTurno: cfg?.nombre || cod,
           colorHex: cfg?.bgHex || '#E0F2FE',
           habilitado: true,
-          minimoBase: espBase > 0 ? 1 : 0,
+          minimoBase: espBase,
           esperadoBase: espBase,
-          minimoDomFest: espDom > 0 ? 1 : 0,
+          minimoDomFest: espDom,
           esperadoDomFest: espDom,
         };
       });
@@ -925,6 +925,8 @@ export class CuadranteStore {
       const cfg = catalogo[codUp];
       const fr = clasificarFranjasTurno(cfg);
       const diasMap: Record<number, CoberturaTurnoDia> = {};
+      const metaBaseUnica = Math.max(0, Number(m.esperadoBase ?? m.minimoBase ?? 0));
+      const metaDomFestUnica = Math.max(0, Number(m.esperadoDomFest ?? m.minimoDomFest ?? 0));
 
       for (const d of dias) {
         const esDomOFest = d.esDomingo || Boolean(d.festivo);
@@ -945,23 +947,21 @@ export class CuadranteStore {
           continue;
         }
 
-        const minimo = Math.max(0, esDomOFest ? m.minimoDomFest : m.minimoBase);
-        const esperado = Math.max(minimo, esDomOFest ? m.esperadoDomFest : m.esperadoBase);
+        const metaReq = Math.max(0, esDomOFest ? metaDomFestUnica : metaBaseUnica);
+        const minimo = metaReq;
+        const esperado = metaReq;
         let estado: EstadoCoberturaTurno = 'VERDE';
         let exceso = 0;
 
-        if (minimo === 0 && esperado === 0) {
+        if (metaReq === 0) {
           estado = 'VERDE';
           exceso = programados;
-        } else if (programados < minimo) {
+        } else if (programados < metaReq) {
           estado = 'ROJO';
           rojos++;
-        } else if (programados < esperado) {
-          estado = 'AMARILLO';
-          amarillos++;
         } else {
           estado = 'VERDE';
-          exceso = Math.max(0, programados - esperado);
+          exceso = Math.max(0, programados - metaReq);
           verdes++;
           if (exceso > 0) excedentes++;
         }
@@ -983,10 +983,10 @@ export class CuadranteStore {
         textHex: cfg?.textHex || '#0F172A',
         borderHex: cfg?.borderHex || '#94A3B8',
         horario: cfg?.horario || `${m.horaInicio || ''}-${m.horaFin || ''}`,
-        minimoBase: m.minimoBase,
-        esperadoBase: m.esperadoBase,
-        minimoDomFest: m.minimoDomFest,
-        esperadoDomFest: m.esperadoDomFest,
+        minimoBase: metaBaseUnica,
+        esperadoBase: metaBaseUnica,
+        minimoDomFest: metaDomFestUnica,
+        esperadoDomFest: metaDomFestUnica,
         esOperativoDia: fr.dia,
         esNocturno: fr.noche,
         dias: diasMap,

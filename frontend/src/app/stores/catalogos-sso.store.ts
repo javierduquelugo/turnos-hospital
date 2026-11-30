@@ -828,18 +828,14 @@ export class CatalogosSsoStore {
       if (!cfg || cfg.horasOrdinarias <= 0 || cfg.esAusencia || cfg.activo === false) continue;
 
       const prev = mapaExistentes.get(cod);
-      const minimoBase = prev ? Math.max(0, Number(prev.minimoBase) || 0) : 1;
-      const esperadoBase = prev ? Math.max(minimoBase, Number(prev.esperadoBase) || minimoBase) : Math.max(1, minimoBase);
-      const minimoDomFest = cierraDomFest
+      const metaBase = prev
+        ? Math.max(0, Number(prev.esperadoBase ?? prev.minimoBase) || 0)
+        : 1;
+      const metaDomFest = cierraDomFest
         ? 0
         : prev
-          ? Math.max(0, Number(prev.minimoDomFest) || 0)
-          : minimoBase;
-      const esperadoDomFest = cierraDomFest
-        ? 0
-        : prev
-          ? Math.max(minimoDomFest, Number(prev.esperadoDomFest) || minimoDomFest)
-          : esperadoBase;
+          ? Math.max(0, Number(prev.esperadoDomFest ?? prev.minimoDomFest) || 0)
+          : metaBase;
 
       metas.push({
         id: prev?.id,
@@ -853,10 +849,10 @@ export class CatalogosSsoStore {
         horasNocturnas: cfg.horasNocturnas,
         esNocturnoPesado: cfg.esNocturnoPesado,
         habilitado: true,
-        minimoBase,
-        esperadoBase,
-        minimoDomFest,
-        esperadoDomFest,
+        minimoBase: metaBase,
+        esperadoBase: metaBase,
+        minimoDomFest: metaDomFest,
+        esperadoDomFest: metaDomFest,
       });
     }
     return metas;
@@ -930,23 +926,23 @@ export class CatalogosSsoStore {
   ): void {
     const cod = codigoTurno.trim().toUpperCase();
     const num = Math.max(0, Math.round(Number(valor) || 0));
+    const mod = this.nuevoServicioModalidadDias();
 
     const actualizadas = this.nuevoServicioMetasPorTurno().map((m) => {
       if (m.codigoTurno.toUpperCase() !== cod) return m;
-      const next = { ...m, [campo]: num };
-      if (campo === 'minimoBase' && next.esperadoBase < next.minimoBase) {
-        next.esperadoBase = next.minimoBase;
+      if (campo === 'minimoBase' || campo === 'esperadoBase') {
+        return {
+          ...m,
+          minimoBase: num,
+          esperadoBase: num,
+          ...(mod === 'TODOS_24_7' ? { minimoDomFest: num, esperadoDomFest: num } : {}),
+        };
       }
-      if (campo === 'esperadoBase' && next.esperadoBase < next.minimoBase) {
-        next.minimoBase = next.esperadoBase;
-      }
-      if (campo === 'minimoDomFest' && next.esperadoDomFest < next.minimoDomFest) {
-        next.esperadoDomFest = next.minimoDomFest;
-      }
-      if (campo === 'esperadoDomFest' && next.esperadoDomFest < next.minimoDomFest) {
-        next.minimoDomFest = next.esperadoDomFest;
-      }
-      return next;
+      return {
+        ...m,
+        minimoDomFest: num,
+        esperadoDomFest: num,
+      };
     });
 
     this.nuevoServicioMetasPorTurno.set(actualizadas);
@@ -1324,17 +1320,6 @@ export class CatalogosSsoStore {
     }
 
     this.notificacion.mostrar(`ℹ️ Modo edición activado: ${srv.nombre}`);
-
-    setTimeout(() => {
-      const panel = document.getElementById('panel-edicion-servicio');
-      if (panel) {
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-      const inputCod = document.getElementById('input-codigo-servicio') as HTMLInputElement | null;
-      if (inputCod) {
-        inputCod.focus({ preventScroll: true });
-      }
-    }, 30);
   }
 
   alternarCoordinadorServicio(servicioId: string, empleadoId: string): void {
@@ -1398,8 +1383,6 @@ export class CatalogosSsoStore {
       'M8',
       'T8',
       'N8',
-      'D12',
-      'G24',
       'S',
       'L',
       'COMP',
@@ -1412,7 +1395,9 @@ export class CatalogosSsoStore {
     this.nuevoServicioPermitePermutaEntreCargos.set(false);
     this.nuevoServicioCargosPermitidosIds.set([]);
     this.nuevoServicioEmpleadosIds.set([]);
-    this.nuevoServicioMetasPorTurno.set([]);
+    const metasDef = this.construirMetasDesdeTurnosSeleccionados(turnosDef, [], 'TODOS_24_7');
+    this.nuevoServicioMetasPorTurno.set(metasDef);
+    this.actualizarTotalesDerivadosDesdeMetas(metasDef);
     this.nuevoServicioReglasPorCargo.set([]);
   }
 

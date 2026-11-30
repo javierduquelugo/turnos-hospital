@@ -1061,9 +1061,9 @@
   left: 0;
   background: #ffffff;
   z-index: 12;
-  min-width: 230px;
-  max-width: 245px;
-  width: 235px;
+  min-width: 195px;
+  max-width: 215px;
+  width: 205px;
   text-align: left !important;
   padding: 2px 8px !important;
   border-left: 1px solid var(--border-strong);
@@ -1074,6 +1074,34 @@
 thead .col-sticky-emp {
   background: #f1f5f9 !important;
   z-index: 25 !important;
+}
+
+tfoot td.col-sticky-emp[colspan] {
+  width: auto !important;
+  max-width: none !important;
+}
+
+.col-meta-efectiva {
+  min-width: 44px;
+  max-width: 48px;
+  width: 46px;
+  padding: 0 3px !important;
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.col-meta-efectiva.is-prorrateada {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.meta-efectiva-val {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .col-empalme {
@@ -1628,6 +1656,11 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
   font-size: 10.5px;
   color: #92400e;
   font-weight: 600;
+}
+
+.coverage-fds-note.cov-horario-note {
+  color: #64748b;
+  font-weight: 500;
 }
 
 .coverage-cargo-tag {

@@ -641,33 +641,22 @@ export class AutocompletadoService {
     };
 
     if (metasHabilitadas.length > 0 && filtroCategoriaActiva === 'TODAS') {
-      // Pasada 1: Prioridad crítica MÍNIMO en todo el mes antes de elevar días a ESPERADO
+      // Cubrir la meta única requerida por cada turno habilitado en cada día operativo del mes
       for (const d of dias) {
         if (esDiaCerradoServicio(d)) continue;
         const esDomOFest = d.esDomingo || Boolean(d.festivo);
         for (const meta of metasHabilitadas) {
-          const minReq = Math.max(0, esDomOFest ? meta.minimoDomFest : meta.minimoBase);
-          if (minReq <= 0) continue;
+          const metaReq = Math.max(
+            0,
+            esDomOFest
+              ? Number(meta.esperadoDomFest ?? meta.minimoDomFest ?? 0)
+              : Number(meta.esperadoBase ?? meta.minimoBase ?? 0)
+          );
+          if (metaReq <= 0) continue;
           const actualCount = contarTurnoDia(d.dia, meta.codigoTurno);
-          const faltanteMin = Math.max(0, minReq - actualCount);
-          if (faltanteMin > 0) {
-            cubrirEnDia(d, meta.codigoTurno, faltanteMin);
-          }
-        }
-      }
-
-      // Pasada 2: Completar cobertura hasta ESPERADO por cada turno habilitado
-      for (const d of dias) {
-        if (esDiaCerradoServicio(d)) continue;
-        const esDomOFest = d.esDomingo || Boolean(d.festivo);
-        for (const meta of metasHabilitadas) {
-          const minReq = Math.max(0, esDomOFest ? meta.minimoDomFest : meta.minimoBase);
-          const espReq = Math.max(minReq, esDomOFest ? meta.esperadoDomFest : meta.esperadoBase);
-          if (espReq <= 0) continue;
-          const actualCount = contarTurnoDia(d.dia, meta.codigoTurno);
-          const faltanteEsp = Math.max(0, espReq - actualCount);
-          if (faltanteEsp > 0) {
-            cubrirEnDia(d, meta.codigoTurno, faltanteEsp);
+          const faltante = Math.max(0, metaReq - actualCount);
+          if (faltante > 0) {
+            cubrirEnDia(d, meta.codigoTurno, faltante);
           }
         }
       }

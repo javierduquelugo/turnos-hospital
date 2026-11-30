@@ -609,6 +609,7 @@ import {
         <thead>
           <tr>
             <th class="col-sticky-emp">Colaborador</th>
+            <th class="col-meta-efectiva" title="Meta Mensual Efectiva (Horas contratadas del mes descontando días hábiles exonerados por vacaciones, incapacidades o licencias)">Meta<br>Efec.</th>
             <th class="col-empalme" title="Último turno del mes anterior (Protección de Empalme)">Emp.<br>Ant</th>
             @for (d of diasDelMes; track d.dia) {
               <th
@@ -645,18 +646,12 @@ import {
               [class.row-rotacion]="fila.esPersonalRotado"
               [class.row-hovered]="celdaGuiaLaser?.empId === fila.empleado.id">
               <!-- Info del Empleado (una sola línea) -->
-              <td class="col-sticky-emp" [title]="fila.empleado.nombre + ' • ' + fila.empleado.categoria + ' • ' + (fila.empresaNombre || '') + ' (' + (fila.horasSemanalesAplicadas ?? 42) + 'h/sem)'">
+              <td class="col-sticky-emp" [title]="fila.empleado.nombre + ' • ' + fila.empleado.categoria + ' (' + (fila.horasSemanalesAplicadas ?? 42) + 'h/sem)'">
                 <div class="emp-cell">
                   <div class="emp-avatar" [attr.data-cat]="fila.empleado.categoria">
                     {{ obtenerIniciales(fila.empleado.nombre) }}
                   </div>
                   <span class="emp-name">{{ fila.empleado.nombre }}</span>
-                  <span
-                    class="emp-empresa-chip"
-                    [class.is-pendiente]="fila.empresaEstadoConfiguracion === 'PENDIENTE_REGLAS'"
-                    [title]="(fila.empresaNombre || 'Empresa') + ' · Régimen ' + (fila.horasSemanalesAplicadas ?? 42) + 'h/sem'">
-                    {{ fila.empresaCodigo || 'CST' }}
-                  </span>
                   @if (fila.esPersonalRotado) {
                     <span
                       class="badge-rotado"
@@ -673,6 +668,14 @@ import {
                     </button>
                   }
                 </div>
+              </td>
+
+              <!-- Meta Efectiva del Mes -->
+              <td
+                class="col-meta-efectiva font-mono"
+                [class.is-prorrateada]="(fila.horasExoneradas || 0) > 0"
+                [title]="construirTooltipMetaEfectiva(fila)">
+                <span class="meta-efectiva-val">{{ fila.horasContratadasEfectivas ?? fila.empleado.horasContratoMes }}</span>
               </td>
 
               <!-- Empalme Mes Anterior -->
@@ -839,23 +842,20 @@ import {
         <!-- FOOTER CUADRANTE DE COBERTURAS POR TURNO OPERATIVO (ESQUEMA B) + RESUMEN DÍA/NOCHE COLAPSABLE -->
         <tfoot>
           <tr class="coverage-quad-header-row">
-            <td class="col-sticky-emp coverage-quad-title-cell">
-              <span>🎯 Cobertura por Turno</span>
+            <td colspan="3" class="col-sticky-emp coverage-quad-title-cell">
+              <span>🎯 Cobertura por Turno Operativo</span>
             </td>
-            <td [attr.colspan]="diasDelMes.length + 10" class="coverage-quad-meta-cell">
+            <td [attr.colspan]="diasDelMes.length + 9" class="coverage-quad-meta-cell">
               <div class="cov-quad-bar">
                 <div class="cov-kpi-group">
-                  <span class="cov-kpi-pill kpi-rojo" title="Celdas por debajo del mínimo requerido">
+                  <span class="cov-kpi-pill kpi-rojo" title="Celdas por debajo de la meta requerida">
                     🔴 Déficit: {{ resumenCoberturaTurnos?.rojos ?? 0 }}
                   </span>
-                  <span class="cov-kpi-pill kpi-amarillo" title="Celdas que alcanzan el mínimo pero por debajo de lo esperado">
-                    🟡 Bajo esp.: {{ resumenCoberturaTurnos?.amarillos ?? 0 }}
-                  </span>
-                  <span class="cov-kpi-pill kpi-verde" title="Celdas que cumplen o superan lo esperado">
-                    🟢 Óptimos: {{ resumenCoberturaTurnos?.verdes ?? 0 }}
+                  <span class="cov-kpi-pill kpi-verde" title="Celdas que cumplen o superan la meta requerida">
+                    🟢 Cumple meta: {{ resumenCoberturaTurnos?.verdes ?? 0 }}
                   </span>
                   @if ((resumenCoberturaTurnos?.excedentes ?? 0) > 0) {
-                    <span class="cov-kpi-pill kpi-exceso" title="Personal adicional programado por encima de la meta esperada">
+                    <span class="cov-kpi-pill kpi-exceso" title="Personal adicional programado por encima de la meta">
                       +{{ resumenCoberturaTurnos?.excedentes }} excedentes
                     </span>
                   }
@@ -873,24 +873,32 @@ import {
 
           @for (filaCob of (resumenCoberturaTurnos?.filasTurnos || []); track filaCob.codigoTurno) {
             <tr class="coverage-row coverage-turno-row">
-              <td class="col-sticky-emp coverage-label coverage-turno-label">
-                <span
-                  class="mini-shift cov-turno-chip"
-                  [style.background-color]="filaCob.colorHex"
-                  [style.color]="filaCob.textHex"
-                  [style.border-color]="filaCob.borderHex">
-                  {{ filaCob.codigoTurno }}
-                </span>
-                <span class="cov-meta-text">
-                  Mín <strong>{{ filaCob.minimoBase }}</strong> · Esp <strong>{{ filaCob.esperadoBase }}</strong>
-                </span>
-                @if (servicioActual.modalidadDias === 'TODOS_GUARDIA_FDS') {
-                  <span class="coverage-fds-note" title="Meta en Domingos y Festivos: Mínimo / Esperado">
-                    (DF: {{ filaCob.minimoDomFest }}/{{ filaCob.esperadoDomFest }})
+              <td
+                colspan="3"
+                class="col-sticky-emp coverage-label"
+                [title]="filaCob.codigoTurno + ' — ' + filaCob.nombreTurno + ' (' + filaCob.horario + ') • Meta requerida: ' + filaCob.esperadoBase + (servicioActual.modalidadDias === 'TODOS_GUARDIA_FDS' ? ' • Domingos y Festivos: ' + filaCob.esperadoDomFest : '')">
+                <div class="coverage-turno-label">
+                  <span
+                    class="mini-shift cov-turno-chip"
+                    [style.background-color]="filaCob.colorHex"
+                    [style.color]="filaCob.textHex"
+                    [style.border-color]="filaCob.borderHex">
+                    {{ filaCob.codigoTurno }}
                   </span>
-                }
+                  <span class="cov-meta-text">
+                    {{ filaCob.nombreTurno }} · Meta: <strong>{{ filaCob.esperadoBase }}</strong>
+                  </span>
+                  @if (servicioActual.modalidadDias === 'TODOS_GUARDIA_FDS') {
+                    <span class="coverage-fds-note" title="Meta en Domingos y Festivos">
+                      (Dom/Fest: <strong>{{ filaCob.esperadoDomFest }}</strong>)
+                    </span>
+                  } @else {
+                    <span class="coverage-fds-note cov-horario-note">
+                      ({{ filaCob.horario }})
+                    </span>
+                  }
+                </div>
               </td>
-              <td class="col-empalme coverage-off">—</td>
               @for (d of diasDelMes; track d.dia) {
                 @let cell = filaCob.dias[d.dia];
                 @if (!cell || cell.cerrado) {
@@ -913,7 +921,7 @@ import {
                 }
               }
               <td colspan="9" class="coverage-summary-note">
-                <strong>{{ filaCob.nombreTurno }}</strong> ({{ filaCob.horario }}) • 🟢 ≥{{ filaCob.esperadoBase }} · 🟡 {{ filaCob.minimoBase }}–{{ filaCob.esperadoBase - 1 }} · 🔴 &lt;{{ filaCob.minimoBase }}
+                <strong>{{ filaCob.nombreTurno }}</strong> ({{ filaCob.horario }}) • 🟢 Cumple meta: ≥{{ filaCob.esperadoBase }} · 🔴 Déficit: &lt;{{ filaCob.esperadoBase }}
               </td>
             </tr>
           }
@@ -1080,12 +1088,10 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
   ): string {
     const estadoTxt =
       cell.estado === 'VERDE'
-        ? 'Óptimo (Cumple esperado)'
-        : cell.estado === 'AMARILLO'
-          ? 'Alerta (Alcanza mínimo, bajo esperado)'
-          : 'Déficit crítico (Bajo mínimo)';
+        ? 'Cumple meta requerida'
+        : 'Déficit de cobertura (Bajo meta)';
     const excesoTxt = cell.exceso > 0 ? ` · Exceso: +${cell.exceso}` : '';
-    return `${filaCob.codigoTurno} — ${filaCob.nombreTurno} | Día ${d.dia}\nProgramados: ${cell.programados} (Mín: ${cell.minimo}, Esp: ${cell.esperado})${excesoTxt}\nEstado: ${estadoTxt}`;
+    return `${filaCob.codigoTurno} — ${filaCob.nombreTurno} | Día ${d.dia}\nProgramados: ${cell.programados} de ${cell.esperado} requeridos${excesoTxt}\nEstado: ${estadoTxt}`;
   }
 
   private normativaCache?: { clave: string; valor: ReturnType<typeof resumenNormativoPeriodo> };
@@ -1457,6 +1463,18 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       this.servicios.find((s) => s.id === servicioId) ||
       this.serviciosVisibles.find((s) => s.id === servicioId);
     return srv ? srv.nombre : servicioId;
+  }
+
+  construirTooltipMetaEfectiva(fila: any): string {
+    const nom = fila.horasContratadasNominales ?? fila.empleado.horasContratoMes;
+    const metaEf = fila.horasContratadasEfectivas ?? nom;
+    const hSem = fila.horasSemanalesAplicadas ?? fila.empleado.horasSemanalesAplicadas ?? 42;
+    const dhMes = fila.diasHabilesMes ?? '—';
+    const dhPror = fila.diasHabilesProrrateados ?? fila.diasExonerados ?? 0;
+    if (dhPror > 0) {
+      return `Meta Efectiva: ${metaEf}h (${hSem}h/sem · ${dhMes} días hábiles)\nNominal: ${nom}h − ${fila.horasExoneradas || 0}h exoneradas (${dhPror} día(s) hábil(es) por novedad)`;
+    }
+    return `Meta Efectiva Mensual: ${metaEf}h (${hSem}h/sem · ${dhMes} días hábiles del mes)`;
   }
 
   construirTooltipHorasMes(fila: any): string {
