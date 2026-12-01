@@ -134,7 +134,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 10px 18px;
+  padding: 13px 20px;
   background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
   border-bottom: 1px solid #e2e8f0;
 }
@@ -142,7 +142,7 @@
 .srv-modal-title-group {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
   flex: 1;
 }
@@ -154,21 +154,10 @@
   flex-shrink: 0;
 }
 
-.srv-modal-meta-pill {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #334155;
-  border: 1px solid #cbd5e1;
-  white-space: nowrap;
-}
-
 .srv-modal-icon {
   font-size: 16px;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background: #e0f2fe;
   display: inline-flex;
@@ -179,7 +168,7 @@
 
 .srv-modal-title-group h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   color: #0f172a;
   white-space: nowrap;
@@ -187,26 +176,14 @@
   text-overflow: ellipsis;
 }
 
-.srv-modal-code-badge {
-  font-family: monospace;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #bae6fd;
-  flex-shrink: 0;
-}
-
 .srv-modal-close-btn {
   background: #ffffff;
   border: 1px solid #cbd5e1;
   color: #475569;
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  font-size: 13px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
@@ -224,10 +201,10 @@
 
 .srv-modal-tabs {
   display: flex;
-  background: #f1f5f9;
+  background: #e2e8f0;
   border-bottom: 1px solid #cbd5e1;
-  padding: 6px 14px 0;
-  gap: 6px;
+  padding: 8px 16px 0;
+  gap: 8px;
   overflow: hidden;
 }
 
@@ -236,48 +213,37 @@
   font: inherit;
   flex: 1;
   justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
   border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  padding: 7px 10px;
-  font-size: 12px;
+  border-top: 3px solid transparent;
+  border-radius: 10px 10px 0 0;
+  padding: 11px 14px;
+  font-size: 13px;
   font-weight: 700;
   color: #475569;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
   transition: all 0.15s ease;
 }
 
 .srv-modal-tab:hover:not(.is-active) {
-  background: rgba(255, 255, 255, 0.6);
+  background: #f8fafc;
   color: #0f172a;
+  border-top-color: #94a3b8;
 }
 
 .srv-modal-tab.is-active {
   background: #ffffff;
   color: #0284c7;
   border-color: #cbd5e1;
-  box-shadow: 0 -2px 6px rgba(15, 23, 42, 0.04);
+  border-top: 3px solid #0284c7;
+  box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.05);
   margin-bottom: -1px;
-  padding-bottom: 9px;
-}
-
-.srv-tab-pill {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #334155;
-}
-
-.srv-modal-tab.is-active .srv-tab-pill {
-  background: #e0f2fe;
-  color: #0369a1;
+  padding-bottom: 12px;
 }
 
 .srv-modal-body {

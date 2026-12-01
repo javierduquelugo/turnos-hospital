@@ -85,6 +85,10 @@ export interface MetricasMesColaborador {
   usaBancoHoras: boolean;
   saldoAntReal: number;
   diferenciaMes: number;
+  /** Saldo acumulado antes de aplicar cualquier pago de banco en nómina de ese mes (saldoAntReal + diferenciaMes). */
+  saldoAntesPagoNomina: number;
+  /** Horas del banco enviadas a pago en la nómina de este mes (dejan el saldo final en 0h). */
+  horasPagadasNomina: number;
   nuevoSaldoBanco: number;
   causaCompensatorioDominical: boolean;
   estadoBanco: 'EQUILIBRADO' | 'ATENCION' | 'CRITICO';
@@ -249,7 +253,8 @@ export function calcularMetricasMesColaborador(
   mes: number,
   saldoAnteriorCalculado?: number,
   esDescanso?: PredicadoDescanso,
-  esFestivo?: (fechaIso: string) => boolean
+  esFestivo?: (fechaIso: string) => boolean,
+  horasPagadasNominaMes = 0
 ): MetricasMesColaborador {
   const reglas = reglasEmpresaDeEmpleado(emp);
   const festivosEnDias = new Set(dias.filter((d) => Boolean(d.festivo)).map((d) => d.fechaIso));
@@ -387,7 +392,10 @@ export function calcularMetricasMesColaborador(
       : tieneTurnosOperativos
         ? r2(horasTrabajadas - meta.horasContratadasEfectivas - horasAmortizadasComp)
         : 0;
-  const nuevoSaldoBanco = r2(saldoAntReal + diferenciaMes);
+  const saldoAntesPagoNomina = r2(saldoAntReal + diferenciaMes);
+  const horasPagadasNomina =
+    reglas.usaBancoHoras === false ? 0 : r2(Math.max(0, Number(horasPagadasNominaMes) || 0));
+  const nuevoSaldoBanco = r2(saldoAntesPagoNomina - horasPagadasNomina);
   const estadoBanco = evaluarEstadoBancoHoras(nuevoSaldoBanco);
 
   let nivelFatiga: 'BAJO' | 'MODERADO' | 'ALTO' = 'BAJO';
@@ -434,6 +442,8 @@ export function calcularMetricasMesColaborador(
     usaBancoHoras: reglas.usaBancoHoras !== false,
     saldoAntReal,
     diferenciaMes,
+    saldoAntesPagoNomina,
+    horasPagadasNomina,
     nuevoSaldoBanco,
     causaCompensatorioDominical: calcularDiasCompensatoriosDominicales(conteoDomingos) > 0,
     estadoBanco,

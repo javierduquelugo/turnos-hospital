@@ -22,6 +22,7 @@ describe('ConfiguracionCatalogoTurnosComponent (Timeline Interactiva de Breaks)'
     component.turnoFormModoJornada = 'HORARIO';
     component.turnoFormHoraInicio = '07:00';
     component.turnoFormHoraFin = '16:00';
+    component.modalAbierto.set(true);
     fixture.detectChanges();
   });
 

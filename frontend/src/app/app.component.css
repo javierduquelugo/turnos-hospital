@@ -149,3 +149,212 @@
     box-sizing: border-box;
   }
 }
+
+/* ========================================================================= */
+/* MODAL ASISTENTE DE CIERRE PARA NÓMINA CON PAGO OPCIONAL DE BANCO A 0h     */
+/* ========================================================================= */
+.cierre-banco-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+  z-index: 1600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.cierre-banco-modal {
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  width: min(740px, 95vw);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cierre-banco-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 20px;
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.cierre-banco-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cierre-banco-icon {
+  font-size: 18px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #dbeafe;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cierre-banco-title-group h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.cierre-banco-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.cierre-banco-close {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cierre-banco-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #334155;
+}
+
+.cierre-banco-quick-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-xs {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+
+.cierre-banco-list {
+  padding: 12px 20px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+}
+
+.cierre-banco-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cierre-banco-row.is-checked {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.cierre-banco-emp {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.cierre-banco-emp strong {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.cierre-banco-emp small {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.cierre-banco-numbers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.cierre-num-tag {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: #475569;
+}
+
+.cierre-num-total {
+  background: #dcfce7;
+  color: #166534;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.cierre-num-total.is-atencion {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.cierre-num-total.is-critico {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.cierre-arrow-zero {
+  background: #dbeafe;
+  color: #1e40af;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.cierre-banco-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+}
+
+.cierre-banco-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

@@ -36,6 +36,7 @@ import {
   calcularMetaMensualPorDiasHabiles,
   contarDiasHabilesMes,
   DESCANSO_MINIMO_ENTRE_TURNOS_MIN,
+  esCodigoAusenciaIntranet,
   esCodigoExoneracionContrato,
   evaluarJornadaSemanalPeriodo,
   formatearPorcentaje,
@@ -167,6 +168,11 @@ export class CuadranteStore {
 
   // Mapa de Saldos Consolidados de Banco de Horas (PostgreSQL)
   readonly saldosConsolidadosMap = signal<Record<string, number>>({});
+  // Mapa de Horas del Banco Pagadas en Nómina por empleado y periodo (empId::anio-mes)
+  readonly horasPagadasNominaMap = signal<Record<string, number>>({});
+  // Modal Asistente de Cierre para Nómina con opción de liquidar bancos positivos a 0h
+  readonly modalCierreNominaAbierto = signal<boolean>(false);
+  readonly seleccionadosLiquidarCierreIds = signal<string[]>([]);
 
   // Pilas de Deshacer (Ctrl+Z) y Rehacer (Ctrl+Y)
   readonly pilaDeshacer = signal<PasoHistorialEdicion[]>([]);
@@ -379,6 +385,7 @@ export class CuadranteStore {
     const catalogo = this.catalogos.catalogoTurnosMap();
     const asignaciones = this.asignacionesPorPeriodo();
     const saldosOficialesDb = this.saldosConsolidadosMap();
+    const pagosNominaDb = this.horasPagadasNominaMap();
     const estados = this.estadosPorCuadrante();
     const anio = this.catalogos.anioSeleccionado();
     const predFest = (iso: string) => Boolean(FestivosColombiaHelper.esFestivo(iso));
@@ -435,6 +442,7 @@ export class CuadranteStore {
 
         const saldoInicialMes = r2(saldoAcumulado);
         let saldoFinalMes = saldoInicialMes;
+        const hPagadasMes = r2(Math.max(0, Number(pagosNominaDb[saldoKey]) || 0));
 
         if (reglas.usaBancoHoras === false) {
           saldoFinalMes = saldoInicialMes;
@@ -451,13 +459,18 @@ export class CuadranteStore {
           const diferenciaMes = r2(
             horasTrabajadas - metaMes.horasContratadasEfectivas - horasAmortizadasComp
           );
-          saldoFinalMes = r2(saldoInicialMes + diferenciaMes);
+          saldoFinalMes = r2(saldoInicialMes + diferenciaMes - hPagadasMes);
           if (esMesOficialConsolidado) {
             saldoAcumulado = saldoFinalMes;
           }
         } else if (estadoBase === 'CERRADO_NOMINA' && saldosOficialesDb[saldoKey] !== undefined) {
           saldoFinalMes = r2(saldosOficialesDb[saldoKey]);
           saldoAcumulado = saldoFinalMes;
+        } else if (hPagadasMes > 0) {
+          saldoFinalMes = r2(saldoInicialMes - hPagadasMes);
+          if (esMesOficialConsolidado) {
+            saldoAcumulado = saldoFinalMes;
+          }
         } else {
           saldoFinalMes = saldoInicialMes;
         }
@@ -485,6 +498,7 @@ export class CuadranteStore {
     const estados = this.estadosPorCuadrante();
     const catalogo = this.catalogos.catalogoTurnosMap();
     const saldos = this.saldosConsolidadosMap();
+    const pagosNomina = this.horasPagadasNominaMap();
     const esDescansoPred = predicadoDescansoObligatorio();
     const predFest = (iso: string) => Boolean(FestivosColombiaHelper.esFestivo(iso));
 
@@ -503,7 +517,8 @@ export class CuadranteStore {
         mes,
         saldoObj?.saldoInicial,
         esDescansoPred,
-        predFest
+        predFest,
+        pagosNomina[key] || 0
       );
       const tieneActividadMes = metricas.horasTrabajadas > 0 || metricas.horasAmortizadasComp > 0;
       const serviciosEmp = new Set<string>([e.servicioBaseId]);
@@ -544,6 +559,7 @@ export class CuadranteStore {
     const listaEmp = this.empleadosServicioSinFiltro();
     const catalogo = this.catalogos.catalogoTurnosMap();
     const saldos = this.saldosConsolidadosMap();
+    const pagosNomina = this.horasPagadasNominaMap();
     const anio = this.catalogos.anioSeleccionado();
     const mes = this.catalogos.mesSeleccionado();
     const mapaContinuo = this.mapaSaldosContinuos();
@@ -569,7 +585,8 @@ export class CuadranteStore {
         mes,
         saldoCalculado,
         esDescansoPredicado,
-        predFest
+        predFest,
+        pagosNomina[keyPeriodo] || 0
       );
       const ultimoTurnoPrevReal = this.obtenerUltimoTurnoMesPrevio(
         emp.id,
@@ -1179,21 +1196,6 @@ export class CuadranteStore {
             mensaje: `${f.empleado.nombre} (Sem ${w.semanaInicioIso.slice(5)}): Excede tope legal de ${aplicaTopeEmp ? w.limiteOrdinarioVigente + topeExtrasEmp : w.limiteOrdinarioVigente}h/sem (${w.horasTotales}h programadas; jornada ${w.limiteOrdinarioVigente}h + ${topeExtrasEmp}h extras máx.).`,
           });
         }
-        for (const prom of evalSem.promedios3SemanasExcedidos) {
-          if (prom.hastaSemana < primerDiaIso || prom.desdeSemana > ultimoDiaIso) continue;
-          const diaAnclaObj = [...dias].reverse().find((d) => {
-            if (d.fechaIso < prom.desdeSemana || d.fechaIso > prom.hastaSemana) return false;
-            const cfg = catalogo[f.celdas[d.dia]?.codigo || ''];
-            return Boolean(cfg && cfg.horasOrdinarias > 0 && !cfg.esAusencia);
-          });
-          if (!diaAnclaObj) continue;
-          alertas.push({
-            empleadoId: f.empleado.id,
-            empleadoNombre: f.empleado.nombre,
-            dia: diaAnclaObj.dia,
-            mensaje: `${f.empleado.nombre} (Tri-semana ${prom.desdeSemana.slice(5)}..${prom.hastaSemana.slice(5)}): Promedio 3 semanas (${prom.promedio}h/sem) supera jornada legal de ${prom.limite}h/sem (Art. 165 CST / Ley 2101).`,
-          });
-        }
       }
     }
     return alertas;
@@ -1533,7 +1535,21 @@ export class CuadranteStore {
         return { ...filtrado, ...res.saldosConsolidados };
       });
     }
+
+    this.horasPagadasNominaMap.update((actual) => {
+      const filtrado: Record<string, number> = {};
+      for (const [k, v] of Object.entries(actual)) {
+        const idxSep = k.indexOf('::');
+        const periodoPart = idxSep >= 0 ? k.slice(idxSep + 2) : '';
+        if (!perteneceAnioRecargado(periodoPart)) {
+          filtrado[k] = v;
+        }
+      }
+      return { ...filtrado, ...(res.horasPagadasNominaMap || {}) };
+    });
   }
+
+  private censoEmpleadosSincronizadoInicial = false;
 
   sincronizacionAutomaticaIntranet(silencioso = true): void {
     if (this.sincronizandoNovedades()) return;
@@ -1546,10 +1562,20 @@ export class CuadranteStore {
     const anio = this.catalogos.anioSeleccionado();
     const mes = this.catalogos.mesSeleccionado();
 
-    const syncEmpleados$ = this.catalogos.puedeConfiguracionAdmin()
+    const debeSincronizarEmpleados =
+      this.catalogos.puedeConfiguracionAdmin() &&
+      (!silencioso || !this.censoEmpleadosSincronizadoInicial);
+
+    const syncEmpleados$ = debeSincronizarEmpleados
       ? this.api
           .sincronizarEmpleadosIntranet()
-          .pipe(catchError(() => of({ ok: false, creados: 0, actualizados: 0, empresasPendientes: [] })))
+          .pipe(
+            map((res) => {
+              this.censoEmpleadosSincronizadoInicial = true;
+              return res;
+            }),
+            catchError(() => of({ ok: false, creados: 0, actualizados: 0, empresasPendientes: [] }))
+          )
       : of({ ok: false, creados: 0, actualizados: 0, empresasPendientes: [] });
 
     const syncNovedades$ = () =>
@@ -1655,6 +1681,13 @@ export class CuadranteStore {
 
   // Interacciones con la Paleta y Celdas
   seleccionarPincel(cod: CodigoTurno): void {
+    const cfg = cod ? this.catalogos.catalogoTurnosMap()[cod] : undefined;
+    if (cfg?.esAusencia || esCodigoAusenciaIntranet(cod)) {
+      this.notificacion.mostrar(
+        `🔒 La novedad oficial "${cod}" proviene de la Intranet de Gestión Humana y es de solo lectura.`
+      );
+      return;
+    }
     this.turnoPincelActivo.set(cod);
   }
 
@@ -2310,11 +2343,22 @@ export class CuadranteStore {
     const cfgActual = celdaActual?.codigo ? this.catalogos.catalogoTurnosMap()[celdaActual.codigo] : undefined;
     const esAusenciaBloqueada = cfgActual
       ? Boolean(cfgActual.esAusencia)
-      : esCodigoExoneracionContrato(celdaActual?.codigo);
+      : esCodigoAusenciaIntranet(celdaActual?.codigo);
 
     if (esAusenciaBloqueada && nuevoCodigo !== celdaActual?.codigo) {
       this.notificacion.mostrar(
         `🔒 Celda bloqueada: Novedad oficial de Intranet (${celdaActual?.codigo}). Las ausencias oficiales solo pueden ser gestionadas desde Gestión Humana.`
+      );
+      return;
+    }
+
+    const cfgPropuesto = nuevoCodigo ? this.catalogos.catalogoTurnosMap()[nuevoCodigo] : undefined;
+    const esNuevoAusenciaIntranet = cfgPropuesto
+      ? Boolean(cfgPropuesto.esAusencia)
+      : esCodigoAusenciaIntranet(nuevoCodigo);
+    if (esNuevoAusenciaIntranet) {
+      this.notificacion.mostrar(
+        `🔒 La novedad oficial (${nuevoCodigo}) es de solo lectura y se sincroniza automáticamente desde la Intranet de Gestión Humana.`
       );
       return;
     }
@@ -2528,7 +2572,10 @@ export class CuadranteStore {
       );
     }
 
-    const persistenciaObs = forkJoin(guardCalls);
+    const persistenciaObs =
+      guardCalls.length === 2
+        ? guardCalls[0].pipe(concatMap(() => guardCalls[1]))
+        : guardCalls[0];
 
     persistenciaObs.subscribe({
       next: () => {
@@ -3131,7 +3178,7 @@ export class CuadranteStore {
         const cfgCelda = celda?.codigo ? catalogo[celda.codigo] : undefined;
         const esAusenciaProtegida = cfgCelda
           ? Boolean(cfgCelda.esAusencia)
-          : esCodigoExoneracionContrato(celda?.codigo);
+          : esCodigoAusenciaIntranet(celda?.codigo);
         if (!celda || celda.codigo === '' || esAusenciaProtegida) {
           continue;
         }
@@ -3486,7 +3533,82 @@ export class CuadranteStore {
     }
   }
 
-  cambiarEstadoCuadrante(): void {
+  readonly candidatosLiquidarBancoAlCerrar = computed(() =>
+    this.filasServicioCompletas().filter(
+      (f) => !f.esPersonalRotado && f.usaBancoHoras !== false && f.saldoAntesPagoNomina > 0
+    )
+  );
+
+  solicitarCambioEstadoCuadrante(): void {
+    const actual = this.estadoCuadrante();
+    if (actual === 'PUBLICADO') {
+      if (this.catalogos.esColaborador() || !this.catalogos.puedeGestionarNomina()) {
+        this.notificacion.mostrar('⛔ El Cierre para Nómina requiere el permiso TurnosNominaGestionar.');
+        return;
+      }
+      const pendientes = this.empresasPendientesEnCuadrante();
+      if (pendientes.length > 0) {
+        const listado = pendientes.map((e) => `${e.nombre} (${e.codigo})`).join(', ');
+        this.notificacion.mostrar(
+          `⛔ No se puede cerrar para Nómina: hay empresa(s) con reglas pendientes por confirmar (${listado}). Confírmalas en Configuración → Empresas.`
+        );
+        return;
+      }
+      if (this.candidatosLiquidarBancoAlCerrar().length > 0) {
+        this.seleccionadosLiquidarCierreIds.set([]);
+        this.modalCierreNominaAbierto.set(true);
+        return;
+      }
+    }
+    this.cambiarEstadoCuadrante();
+  }
+
+  cerrarModalCierreNomina(): void {
+    this.modalCierreNominaAbierto.set(false);
+    this.seleccionadosLiquidarCierreIds.set([]);
+  }
+
+  alternarSeleccionLiquidarCierre(empId: string): void {
+    const actual = new Set(this.seleccionadosLiquidarCierreIds());
+    if (actual.has(empId)) {
+      actual.delete(empId);
+    } else {
+      actual.add(empId);
+    }
+    this.seleccionadosLiquidarCierreIds.set(Array.from(actual));
+  }
+
+  seleccionarTodosLiquidarCierre(modo: 'TODOS' | 'ATENCION' | 'CRITICOS' | 'NINGUNO'): void {
+    if (modo === 'NINGUNO') {
+      this.seleccionadosLiquidarCierreIds.set([]);
+      return;
+    }
+    const cands = this.candidatosLiquidarBancoAlCerrar();
+    if (modo === 'CRITICOS') {
+      this.seleccionadosLiquidarCierreIds.set(
+        cands.filter((c) => c.estadoBanco === 'CRITICO').map((c) => c.empleado.id)
+      );
+      return;
+    }
+    if (modo === 'ATENCION') {
+      this.seleccionadosLiquidarCierreIds.set(
+        cands
+          .filter((c) => c.estadoBanco === 'ATENCION' || c.estadoBanco === 'CRITICO')
+          .map((c) => c.empleado.id)
+      );
+      return;
+    }
+    this.seleccionadosLiquidarCierreIds.set(cands.map((c) => c.empleado.id));
+  }
+
+  confirmarCierreNominaDesdeModal(pagarSeleccionados: boolean): void {
+    const ids = pagarSeleccionados ? [...this.seleccionadosLiquidarCierreIds()] : [];
+    this.modalCierreNominaAbierto.set(false);
+    this.seleccionadosLiquidarCierreIds.set([]);
+    this.cambiarEstadoCuadrante(ids);
+  }
+
+  cambiarEstadoCuadrante(empleadoIdsLiquidarBanco: string[] = []): void {
     if (this.catalogos.esColaborador()) {
       this.notificacion.mostrar('⛔ No tienes permisos para cambiar el estado del cuadrante.');
       return;
@@ -3513,6 +3635,7 @@ export class CuadranteStore {
     const prevEstados = this.estadosPorCuadrante();
     const prevAsignaciones = this.asignacionesPorPeriodo();
     const prevSaldos = this.saldosConsolidadosMap();
+    const prevPagosNomina = this.horasPagadasNominaMap();
 
     const srvId = this.catalogos.servicioSeleccionadoId();
     const anio = this.catalogos.anioSeleccionado();
@@ -3539,10 +3662,42 @@ export class CuadranteStore {
         return;
       }
       nuevoEstado = 'CERRADO_NOMINA';
-      msgExito = `✅ Mes de ${mesNombre} ${anio} (${srvNombre}) cerrado para Nómina.`;
+      msgExito =
+        empleadoIdsLiquidarBanco.length > 0
+          ? `✅ Mes de ${mesNombre} ${anio} (${srvNombre}) cerrado para Nómina y ${empleadoIdsLiquidarBanco.length} banco(s) enviados a pago (→ 0h).`
+          : `✅ Mes de ${mesNombre} ${anio} (${srvNombre}) cerrado para Nómina.`;
     } else {
       nuevoEstado = 'PUBLICADO';
       msgExito = `✅ Cuadro de turnos de ${srvNombre} (${mesNombre} ${anio}) reabierto para gestión.`;
+    }
+
+    const setLiquidarCero = new Set<string>(
+      nuevoEstado === 'CERRADO_NOMINA' ? empleadoIdsLiquidarBanco : []
+    );
+    const esReaperturaDesdeCerrado = actual === 'CERRADO_NOMINA' && nuevoEstado === 'PUBLICADO';
+
+    if (esReaperturaDesdeCerrado) {
+      const empsSrvIds = this.filasServicioCompletas()
+        .filter((f) => !f.esPersonalRotado)
+        .map((f) => f.empleado.id);
+      this.horasPagadasNominaMap.update((m) => {
+        const copia = { ...m };
+        for (const id of empsSrvIds) {
+          delete copia[`${id}::${anio}-${mes}`];
+        }
+        return copia;
+      });
+    } else if (setLiquidarCero.size > 0) {
+      const filasSnapshot = this.filasServicioCompletas().filter((f) => !f.esPersonalRotado);
+      this.horasPagadasNominaMap.update((m) => {
+        const copia = { ...m };
+        for (const f of filasSnapshot) {
+          if (setLiquidarCero.has(f.empleado.id) && f.saldoAntesPagoNomina > 0) {
+            copia[`${f.empleado.id}::${anio}-${mes}`] = f.saldoAntesPagoNomina;
+          }
+        }
+        return copia;
+      });
     }
 
     this.estadosPorCuadrante.update((m) => ({ ...m, [key]: nuevoEstado }));
@@ -3603,6 +3758,9 @@ export class CuadranteStore {
         mes,
         estado: nuevoEstado,
         saldosConsolidados,
+        ...(setLiquidarCero.size > 0
+          ? { empleadoIdsLiquidarBanco: Array.from(setLiquidarCero) }
+          : {}),
         ...(actual === 'SIN_PLANIFICAR' && nuevoEstado === 'BORRADOR'
           ? { iniciarBorrador: true }
           : {}),
@@ -3616,7 +3774,75 @@ export class CuadranteStore {
           this.estadosPorCuadrante.set(prevEstados);
           this.asignacionesPorPeriodo.set(prevAsignaciones);
           this.saldosConsolidadosMap.set(prevSaldos);
+          this.horasPagadasNominaMap.set(prevPagosNomina);
           const msg = err?.error?.message || 'Error al actualizar estado del cuadrante en PostgreSQL.';
+          this.notificacion.mostrar(`⛔ ${msg}`);
+        },
+      });
+  }
+
+  liquidarPagoBancoHorasEnNomina(
+    empleadoIds: string[],
+    accion: 'PAGAR_A_CERO' | 'REVERTIR',
+    justificacion?: string
+  ): void {
+    if (!this.catalogos.puedeGestionarNomina()) {
+      this.notificacion.mostrar(
+        '⛔ Liquidar o revertir pagos del Banco de Horas en Nómina requiere el permiso TurnosNominaGestionar.'
+      );
+      return;
+    }
+    const ids = Array.from(new Set((empleadoIds || []).filter(Boolean)));
+    if (ids.length === 0) return;
+
+    const anio = this.catalogos.anioSeleccionado();
+    const mes = this.catalogos.mesSeleccionado();
+
+    this.api
+      .pagarBancoHorasNomina({
+        anio,
+        mes,
+        empleadoIds: ids,
+        accion,
+        justificacion,
+      })
+      .subscribe({
+        next: (res) => {
+          const actualizados = Array.isArray(res?.actualizados) ? res.actualizados : [];
+          this.horasPagadasNominaMap.update((m) => {
+            const copia = { ...m };
+            for (const item of actualizados) {
+              const k = `${item.empleadoId}::${anio}-${mes}`;
+              if (item.horasPagadasNomina > 0) {
+                copia[k] = r2(item.horasPagadasNomina);
+              } else {
+                delete copia[k];
+              }
+            }
+            return copia;
+          });
+          this.saldosConsolidadosMap.update((m) => {
+            const copia = { ...m };
+            for (const item of actualizados) {
+              copia[`${item.empleadoId}::${anio}-${mes}`] = r2(item.saldoFinalAcumulado);
+            }
+            return copia;
+          });
+          this.cuadranteEditadoPublicado$.next();
+          if (accion === 'PAGAR_A_CERO') {
+            this.notificacion.mostrar(
+              `💸 Banco de Horas enviado a pago en Nómina (${actualizados.length} colaborador(es) en 0h).`
+            );
+          } else {
+            this.notificacion.mostrar(
+              `↩️ Pago de Banco de Horas revertido (${actualizados.length} colaborador(es) restituidos).`
+            );
+          }
+        },
+        error: (err) => {
+          const msg =
+            err?.error?.message ||
+            'Error al procesar el pago del Banco de Horas en Nómina.';
           this.notificacion.mostrar(`⛔ ${msg}`);
         },
       });
@@ -3677,7 +3903,7 @@ export class CuadranteStore {
     const mes = this.catalogos.mesSeleccionado();
     const srvActual = this.catalogos.servicioActual();
     const encabezadosDias = dias.map((d) => `Dia_${d.dia}`).join(';');
-    const header = `Periodo;Documento;Colaborador;Cargo;Empresa;Regimen_Semanal_H;Servicio;Dias_Habiles_Mes;Dias_Habiles_Prorrateados;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;HOD;HON;HDFD;HDFN;Tiempo_Adicional_Aprobado_H;Horas_Trabajadas;Amortizadas_COMP_H;Recargo_Nocturno_Pct;Recargo_Dominical_Festivo_Pct;Recargo_Nocturno_Dominical_Festivo_Pct;Domingos_Laborados;Dom_Fest_Laborados;Compensatorio_Causado;Dias_VAC;Dias_INC;Dias_LIC;Dias_FAM;Saldo_Banco_Anterior;Diferencia_Mes;Nuevo_Saldo_Banco;${encabezadosDias}`;
+    const header = `Periodo;Documento;Colaborador;Cargo;Empresa;Regimen_Semanal_H;Servicio;Dias_Habiles_Mes;Dias_Habiles_Prorrateados;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;HOD;HON;HDFD;HDFN;Tiempo_Adicional_Aprobado_H;Horas_Trabajadas;Amortizadas_COMP_H;Recargo_Nocturno_Pct;Recargo_Dominical_Festivo_Pct;Recargo_Nocturno_Dominical_Festivo_Pct;Domingos_Laborados;Dom_Fest_Laborados;Compensatorio_Causado;Dias_VAC;Dias_INC;Dias_LIC;Dias_FAM;Saldo_Banco_Anterior;Diferencia_Mes;Banco_Pagado_Nomina_H;Nuevo_Saldo_Banco;${encabezadosDias}`;
     const periodoCsv = `${anio}-${String(mes).padStart(2, '0')}`;
 
     const lineas = filas.map((f) => {
@@ -3714,6 +3940,7 @@ export class CuadranteStore {
         f.diasFam,
         numeroCsv(f.empleado.saldoBancoAnterior),
         numeroCsv(f.diferenciaMes),
+        numeroCsv(f.horasPagadasNomina ?? 0),
         numeroCsv(f.nuevoSaldoBanco),
         turnosDia,
       ].join(';');

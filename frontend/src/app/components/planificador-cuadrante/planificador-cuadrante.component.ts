@@ -1,6 +1,7 @@
 import { Component, ElementRef, EventEmitter, Input, OnDestroy, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
+  esCodigoAusenciaIntranet,
   esCodigoExoneracionContrato,
   formatearPorcentaje,
   hoyColombiaIso,
@@ -305,26 +306,20 @@ import {
                 </div>
               }
 
-              <!-- BLOQUE 5: AUSENCIAS OFICIALES INTRANET -->
+              <!-- BLOQUE 5: AUSENCIAS OFICIALES INTRANET (SOLO LECTURA / LEYENDA VISUAL) -->
               @if (turnosAusencias.length > 0) {
                 <div class="palette-cluster cluster-ausencias">
-                  <span class="cluster-tag tag-ausencia" title="Novedades oficiales bloqueadas por Intranet" aria-hidden="true">🔒</span>
+                  <span class="cluster-tag tag-ausencia" title="Novedades oficiales de Intranet (Solo lectura)" aria-hidden="true">🔒</span>
                   @for (t of turnosAusencias; track t.codigo) {
-                    <button
-                      type="button"
-                      class="shift-chip"
-                      [attr.aria-pressed]="turnoPincelActivo === t.codigo"
-                      [attr.aria-label]="'Novedad ' + t.codigo + ': ' + t.nombre"
-                      [class.selected]="turnoPincelActivo === t.codigo"
+                    <span
+                      class="shift-chip shift-chip-readonly"
+                      [attr.aria-label]="'Novedad de solo lectura ' + t.codigo + ': ' + t.nombre"
                       [style.background-color]="t.bgHex"
                       [style.color]="t.textHex"
                       [style.border-color]="t.borderHex"
-                      draggable="true"
-                      (dragstart)="onDragStartPaleta(t.codigo, $event)"
-                      (click)="seleccionarPincel.emit(t.codigo)"
                       [title]="construirTooltipPaleta(t)">
                       <span class="chip-code">{{ t.codigo }}</span>
-                    </button>
+                    </span>
                   }
                 </div>
               }
@@ -494,19 +489,13 @@ import {
 
             @if (turnosAusencias.length > 0) {
               <div class="detail-family-group group-ausencia">
-                <span class="detail-family-label tag-ausencia">🔒 Novedades Intranet</span>
+                <span class="detail-family-label tag-ausencia">🔒 Novedades Intranet (Solo Lectura)</span>
                 <div class="detail-cards-wrap">
                   @for (t of turnosAusencias; track t.codigo) {
-                    <button
-                      type="button"
-                      class="shift-detail-card"
-                      [class.selected]="turnoPincelActivo === t.codigo"
-                      [attr.aria-pressed]="turnoPincelActivo === t.codigo"
+                    <div
+                      class="shift-detail-card is-readonly-ausencia"
                       [style.background-color]="mezclarConBlanco(t.bgHex, 0.48, '#f8fafc')"
                       [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')"
-                      draggable="true"
-                      (dragstart)="onDragStartPaleta(t.codigo, $event)"
-                      (click)="seleccionarPincel.emit(t.codigo)"
                       [title]="construirTooltipPaleta(t)">
                       <div class="detail-card-top">
                         <span
@@ -519,7 +508,7 @@ import {
                         <span class="detail-name">{{ t.nombre }}</span>
                       </div>
                       <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
-                    </button>
+                    </div>
                   }
                 </div>
               </div>
@@ -710,8 +699,6 @@ import {
                   [class.cell-mirror-other-service]="esCeldaEspejo"
                   [class.shift-heavy]="!esCeldaEspejo && cfg && (cfg.horasOrdinarias >= 12 || cfg.codigo === 'G24' || cfg.codigo === 'N12' || cfg.codigo === 'D12')"
                   [class.shift-24]="!esCeldaEspejo && (celda?.codigo === 'G24' || (cfg && cfg.horasOrdinarias >= 24))"
-                  [style.background-color]="esCeldaEspejo ? '' : (cfg ? cfg.bgHex : '')"
-                  [style.color]="esCeldaEspejo ? '' : (cfg ? cfg.textHex : '')"
                   (mousedown)="iniciarPintadoCelda.emit({ empId: fila.empleado.id, dia: d.dia, event: $event })"
                   (contextmenu)="onCeldaContextMenu($event, fila.empleado.id, d.dia)"
                   (mouseenter)="onCeldaMouseEnter(fila.empleado.id, d.dia)"
@@ -720,7 +707,16 @@ import {
                   (keydown)="onCeldaKeyDown($event, fila.empleado.id, d.dia)"
                   [title]="construirTooltipCelda(fila.empleado, d, celda, conflictos)">
 
-                  <div class="cell-inner">
+                  <div
+                    class="cell-inner"
+                    [class.has-shift]="!!celda?.codigo"
+                    [class.shift-pill]="!!celda?.codigo && !esCeldaEspejo"
+                    [class.cell-mirror-other-service]="esCeldaEspejo"
+                    [class.shift-heavy]="!esCeldaEspejo && cfg && (cfg.horasOrdinarias >= 12 || cfg.codigo === 'G24' || cfg.codigo === 'N12' || cfg.codigo === 'D12')"
+                    [class.shift-24]="!esCeldaEspejo && (celda?.codigo === 'G24' || (cfg && cfg.horasOrdinarias >= 24))"
+                    [style.background-color]="esCeldaEspejo ? '' : (cfg ? cfg.bgHex : '')"
+                    [style.color]="esCeldaEspejo ? '' : (cfg ? cfg.textHex : '')"
+                    [style.border-color]="esCeldaEspejo ? '' : (cfg ? cfg.borderHex : '')">
                     @if (esCeldaEspejo) {
                       <div class="mirror-cell-content">
                         <span class="mirror-srv-code">📍{{ obtenerCodigoServicio(celda?.servicioEjecutorId) }}</span>
@@ -1058,7 +1054,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
     if (t.horasOrdinarias > 0) {
       return horario ? `${horario} · ${t.horasOrdinarias}h` : `${t.horasOrdinarias}h ord.`;
     }
-    if (t.esAusencia || esCodigoExoneracionContrato(t.codigo)) {
+    if (t.esAusencia || esCodigoAusenciaIntranet(t.codigo)) {
       return horario && horario !== '00:00 - 00:00' ? `${horario} · Intranet` : 'Novedad Intranet';
     }
     if (t.descuentaBancoHoras) {
@@ -1066,6 +1062,9 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       return horario && horario !== '00:00 - 00:00'
         ? `${horario} · Banco -${amort}h`
         : `Amortiza ${amort}h banco`;
+    }
+    if (t.prorrateaMetaContrato) {
+      return horario && horario !== '00:00 - 00:00' ? `${horario} · -1 D.H.` : 'Prorratea 1 día hábil';
     }
     return horario && horario !== '00:00 - 00:00' ? horario : 'Descanso no laborado';
   }
@@ -1293,7 +1292,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
   }
 
   esCeldaBloqueada(codigo?: string, cfg?: TipoTurnoConfig): boolean {
-    return Boolean(cfg?.esAusencia || esCodigoExoneracionContrato(codigo));
+    return Boolean(cfg ? cfg.esAusencia : esCodigoAusenciaIntranet(codigo));
   }
 
   obtenerIniciales(nombre: string): string {
@@ -1334,11 +1333,11 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
   }
 
   clasificarFamilia(t: TipoTurnoConfig): 'DIURNO' | 'GUARDIA_NOCHE' | 'DESCANSO' | 'AUSENCIA' {
-    if (t.esAusencia || esCodigoExoneracionContrato(t.codigo)) {
+    if (t.esAusencia || esCodigoAusenciaIntranet(t.codigo)) {
       return 'AUSENCIA';
     }
     if (
-      ['L', 'S', 'COMP', 'DISP'].includes((t.codigo || '').toUpperCase()) ||
+      ['L', 'S', 'COMP', 'DISP', 'FAM'].includes((t.codigo || '').toUpperCase()) ||
       (t.horasOrdinarias === 0 && !t.esAusencia)
     ) {
       return 'DESCANSO';
@@ -1367,10 +1366,12 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       } else if (t.minutosAlmuerzo && t.minutosAlmuerzo > 0) {
         partes.push(`${t.minutosAlmuerzo}m almuerzo`);
       }
-    } else if (t.esAusencia || esCodigoExoneracionContrato(t.codigo)) {
-      partes.push('Novedad Oficial Intranet (Bloqueo Legal)');
+    } else if (t.esAusencia || esCodigoAusenciaIntranet(t.codigo)) {
+      partes.push('🔒 Novedad Oficial Intranet (Solo lectura · Sincronizado por RRHH)');
     } else if (t.descuentaBancoHoras) {
       partes.push(`Amortiza ${obtenerHorasAmortizacionTurno(t)}h Banco de Horas`);
+    } else if (t.prorrateaMetaContrato) {
+      partes.push('📉 Prorratea 1 día hábil de la meta mensual');
     } else {
       partes.push('Descanso no laborado');
     }

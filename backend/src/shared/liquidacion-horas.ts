@@ -68,6 +68,9 @@ export const HORAS_AMORTIZACION_COMP_DEFAULT = 8;
 /** Respaldo legacy de códigos de exoneración cuando un objeto turno no trae `prorrateaMetaContrato`. */
 export const CODIGOS_EXONERACION_CONTRATO: ReadonlySet<string> = new Set(['VAC', 'INC', 'LIC', 'FAM']);
 
+/** Novedades oficiales provenientes exclusivamente de la Intranet de Gestión Humana (solo lectura en el planificador). */
+export const CODIGOS_AUSENCIA_INTRANET: ReadonlySet<string> = new Set(['VAC', 'INC', 'LIC']);
+
 /** Turnos estructurales obligatorios del sistema (protegidos contra borrado o cambio de código). */
 export const CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS: ReadonlySet<string> = new Set([
   'BLANCO',
@@ -77,13 +80,12 @@ export const CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS: ReadonlySet<string> = new Set(
   'VAC',
   'INC',
   'LIC',
-  'FAM',
 ]);
 
 /** Umbrales compartidos para el semáforo de Banco de Horas (Planificador, Reportes y Nómina). */
 export const SEMAFORO_BANCO_HORAS = {
-  ATENCION_POS: 18,
-  CRITICO_POS: 30,
+  ATENCION_POS: 14,
+  CRITICO_POS: 24,
   ATENCION_NEG: -6,
   CRITICO_NEG: -18,
 } as const;
@@ -521,6 +523,10 @@ export function esCodigoExoneracionContrato(codigo?: string | null): boolean {
   return CODIGOS_EXONERACION_CONTRATO.has((codigo || '').trim().toUpperCase());
 }
 
+export function esCodigoAusenciaIntranet(codigo?: string | null): boolean {
+  return CODIGOS_AUSENCIA_INTRANET.has((codigo || '').trim().toUpperCase());
+}
+
 /** Determina si el turno prorratea la meta mensual usando la propiedad configurable y fallback legacy por código. */
 export function esTurnoProrrateable(
   turno: { prorrateaMetaContrato?: boolean; codigo?: string } | undefined | null,
@@ -607,10 +613,10 @@ export function calcularMetaContractualProrrateada(
 }
 
 export function evaluarEstadoBancoHoras(saldo: number): 'EQUILIBRADO' | 'ATENCION' | 'CRITICO' {
-  if (saldo > SEMAFORO_BANCO_HORAS.CRITICO_POS || saldo < SEMAFORO_BANCO_HORAS.CRITICO_NEG) {
+  if (saldo >= SEMAFORO_BANCO_HORAS.CRITICO_POS || saldo < SEMAFORO_BANCO_HORAS.CRITICO_NEG) {
     return 'CRITICO';
   }
-  if (saldo > SEMAFORO_BANCO_HORAS.ATENCION_POS || saldo < SEMAFORO_BANCO_HORAS.ATENCION_NEG) {
+  if (saldo >= SEMAFORO_BANCO_HORAS.ATENCION_POS || saldo < SEMAFORO_BANCO_HORAS.ATENCION_NEG) {
     return 'ATENCION';
   }
   return 'EQUILIBRADO';

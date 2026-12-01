@@ -938,6 +938,30 @@
   z-index: 2;
 }
 
+.shift-chip.shift-chip-readonly {
+  cursor: help;
+  border-style: dashed;
+  opacity: 0.9;
+}
+
+.shift-chip.shift-chip-readonly:hover {
+  transform: none;
+  box-shadow: none;
+  filter: none;
+}
+
+.shift-detail-card.is-readonly-ausencia {
+  cursor: help;
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+.shift-detail-card.is-readonly-ausencia:hover {
+  transform: none;
+  box-shadow: none;
+  filter: none;
+}
+
 .shift-chip.chip-heavy {
   position: relative;
   font-weight: 900;
@@ -1148,8 +1172,8 @@ tfoot td.col-sticky-emp[colspan] {
 }
 
 .col-day.is-holiday {
-  background: #fffbeb !important;
-  color: #b45309 !important;
+  background: #fde68a !important;
+  color: #92400e !important;
 }
 
 .col-day.is-today {
@@ -1281,15 +1305,15 @@ tfoot td.col-sticky-emp[colspan] {
 }
 
 .matrix-cell.cell-saturday {
-  background-color: #f0f9ff;
+  background-color: #dbeafe;
 }
 
 .matrix-cell.cell-sunday {
-  background-color: #e0f2fe;
+  background-color: #bfdbfe;
 }
 
 .matrix-cell.cell-holiday {
-  background-color: #fffdf5;
+  background-color: #fde68a;
 }
 
 .matrix-cell:hover {
@@ -1312,22 +1336,13 @@ tr.row-hovered td.col-sticky-emp {
   font-weight: 700;
 }
 
-tr.row-focused td.matrix-cell:not(.cell-focused),
-tr.row-hovered td.matrix-cell:not(.cell-focused) {
-  background-color: rgba(124, 58, 237, 0.065);
-}
-
-.matrix-cell.cell-col-guide:not(.cell-focused) {
-  background-color: rgba(124, 58, 237, 0.075);
-}
-
 tr.row-focused td.matrix-cell:not(.cell-focused)::after,
 tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 .matrix-cell.cell-col-guide:not(.cell-focused)::after {
   content: '';
   position: absolute;
   inset: 0;
-  background-color: rgba(124, 58, 237, 0.075);
+  background-color: rgba(124, 58, 237, 0.085);
   pointer-events: none;
   z-index: 1;
 }
@@ -1385,11 +1400,13 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 }
 
 /* ACENTO DISTINTIVO PARA TURNOS DE LARGA DURACIÓN (G24, N12, D12) */
-.matrix-cell.shift-heavy {
+.matrix-cell.shift-heavy,
+.cell-inner.shift-heavy {
   font-weight: 900 !important;
 }
 
-.matrix-cell.shift-heavy .cell-inner::before {
+.matrix-cell.shift-heavy .cell-inner::before,
+.cell-inner.shift-heavy::before {
   content: '';
   position: absolute;
   top: 1.5px;
@@ -1402,11 +1419,13 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
   z-index: 3;
 }
 
-.matrix-cell.shift-24 {
+.matrix-cell.shift-24,
+.cell-inner.shift-24 {
   font-weight: 900 !important;
 }
 
-.matrix-cell.shift-24 .cell-inner::before {
+.matrix-cell.shift-24 .cell-inner::before,
+.cell-inner.shift-24::before {
   top: 1px;
   height: 3px;
   background-color: #dc2626 !important;
@@ -1415,16 +1434,32 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 
 .cell-inner {
   width: 100%;
-  height: 100%;
+  height: 29px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 12px;
-  letter-spacing: -0.2px;
+  font-size: 11px;
+  letter-spacing: -0.25px;
   line-height: 1;
   position: relative;
   z-index: 2;
+  box-sizing: border-box;
+  transition: transform 0.08s ease, filter 0.08s ease, box-shadow 0.08s ease;
+}
+
+/* PASTILLA INTERNA PARA TURNO APLICADO */
+.cell-inner.has-shift {
+  width: calc(100% - 5px);
+  height: 23px;
+  margin: 0 auto;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  box-shadow: 0 1px 1.5px rgba(15, 23, 42, 0.08);
+}
+
+.cell-inner.has-shift:hover {
+  filter: brightness(0.96);
 }
 
 .rotacion-mini-tag {
@@ -1522,6 +1557,14 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 
 /* CELDA ESPEJO INTER-SERVICIO */
 .matrix-cell.cell-mirror-other-service {
+  cursor: not-allowed !important;
+}
+
+.cell-inner.cell-mirror-other-service {
+  border-radius: 5px;
+  width: calc(100% - 5px);
+  height: 23px;
+  margin: 0 auto;
   cursor: not-allowed !important;
   background: repeating-linear-gradient(
     -45deg,

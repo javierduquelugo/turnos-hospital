@@ -128,7 +128,8 @@ describe('CuadranteStore', () => {
     expect(store.asignaciones()['e1'][5].codigo).toBe('G24');
     expect(store.asignaciones()['e1'][6].codigo).toBe('S');
     expect(apiSpy.actualizarEstadoCuadrante).not.toHaveBeenCalled();
-    expect(ordenSuscripcion).toEqual(['celda', 'celda']);
+    // Las 2 escrituras (turno + saliente S) se encadenan en secuencia: la 2da solo arranca cuando termina la 1ra
+    expect(ordenSuscripcion).toEqual(['celda']);
 
     // Si falla el guardado de celda se revierten asignaciones, estado y pila de deshacer
     celda$.error({ error: { message: 'Error de red' } });
@@ -137,19 +138,22 @@ describe('CuadranteStore', () => {
     expect(store.pilaDeshacer().length).toBe(0);
   });
 
-  it('protege novedades oficiales y Celdas Espejo de otro servicio', () => {
+  it('protege novedades oficiales de Intranet (VAC/INC/LIC), permite editar FAM como descanso manual y protege Celdas Espejo de otro servicio', () => {
     store.estadosPorCuadrante.set({ 'srv-urg::2026-11': 'BORRADOR' });
     store.asignacionesPorPeriodo.set({
       '2026-11': {
         e1: {
-          1: { codigo: 'FAM', servicioEjecutorId: 'srv-urg' },
+          1: { codigo: 'VAC', servicioEjecutorId: 'srv-urg' },
           2: { codigo: 'M8', servicioEjecutorId: 'srv-mat', esRotacion: true },
         },
       },
     });
 
-    store.aplicarTurnoEnCelda('e1', 1, 'M8', 'Intento');
-    expect(store.asignaciones()['e1'][1].codigo).toBe('FAM');
+    store.aplicarTurnoEnCelda('e1', 1, 'M8', 'Intento sobrescribir VAC');
+    expect(store.asignaciones()['e1'][1].codigo).toBe('VAC');
+
+    store.aplicarTurnoEnCelda('e1', 3, 'VAC', 'Intento pintar VAC manual');
+    expect(store.asignaciones()['e1'][3]).toBeUndefined();
 
     store.aplicarTurnoEnCelda('e1', 2, 'T8', 'Intento');
     expect(store.asignaciones()['e1'][2].codigo).toBe('M8');

@@ -454,29 +454,19 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
         [attr.aria-label]="servicioEditandoId ? 'Editar Servicio ' + nuevoServicioNombre : 'Crear Nuevo Servicio'"
         (click)="cerrarModalPorBackdrop($event)">
         <div class="srv-modal-window" id="panel-edicion-servicio" (click)="$event.stopPropagation()">
-          <!-- Encabezado del Modal (Aprovecha el ancho en 1 fila con contexto completo) -->
+          <!-- Encabezado Limpio: Título Completo + Botón Cerrar -->
           <div class="srv-modal-header">
             <div class="srv-modal-title-group">
               <span class="srv-modal-icon" aria-hidden="true">{{ servicioEditandoId ? '✏️' : '➕' }}</span>
               <h3>
                 @if (servicioEditandoId) {
-                  Editando Servicio: {{ nuevoServicioNombre || 'Sin nombre' }}
+                  Editando Servicio: {{ nuevoServicioNombre || 'Sin nombre' }}@if (nuevoServicioCodigo && nuevoServicioNombre) { ({{ nuevoServicioCodigo }}) }
                 } @else {
                   Crear Nuevo Servicio Hospitalario
                 }
               </h3>
-              @if (nuevoServicioCodigo) {
-                <span class="srv-modal-code-badge">{{ nuevoServicioCodigo }}</span>
-              }
             </div>
             <div class="srv-modal-header-right">
-              @let macroModal = infoMacroproceso(nuevoServicioTipoAsistencia);
-              <span class="srv-modal-meta-pill" [title]="macroModal.nombre">
-                {{ macroModal.icono }} {{ macroModal.nombreCorto }}
-              </span>
-              <span class="srv-modal-meta-pill">
-                {{ etiquetaModalidadDias(nuevoServicioModalidadDias) }}
-              </span>
               <button
                 type="button"
                 class="srv-modal-close-btn"
@@ -488,7 +478,7 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
             </div>
           </div>
 
-          <!-- Barra de 3 Pestañas Distribuida al 100% del Ancho (Sin Scroll Horizontal) -->
+          <!-- Barra de 3 Pestañas Amplias e Interactivas al 100% del Ancho -->
           <div class="srv-modal-tabs" role="tablist">
             <button
               type="button"
@@ -498,7 +488,6 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
               [attr.aria-selected]="pestanaActiva() === 'GENERAL'"
               (click)="pestanaActiva.set('GENERAL')">
               <span>⚙️ 1. General, Turnos y Metas</span>
-              <span class="srv-tab-pill">{{ nuevoServicioMetasPorTurno.length }} turnos</span>
             </button>
             <button
               type="button"
@@ -508,9 +497,6 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
               [attr.aria-selected]="pestanaActiva() === 'PERSONAL'"
               (click)="pestanaActiva.set('PERSONAL')">
               <span>👥 2. Personal y Coordinadores</span>
-              <span class="srv-tab-pill">
-                {{ servicioEditandoId ? obtenerEmpleadosDelServicio(servicioEditandoId).length : 0 }} colab.@if (nuevoServicioEmpleadosIds.length > 0) { +{{ nuevoServicioEmpleadosIds.length }}}
-              </span>
             </button>
             <button
               type="button"
@@ -520,7 +506,6 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
               [attr.aria-selected]="pestanaActiva() === 'APOYO'"
               (click)="pestanaActiva.set('APOYO')">
               <span>🔗 3. Servicios de Apoyo y Cargos</span>
-              <span class="srv-tab-pill">{{ servicioActualEditando?.hermanos?.length || 0 }} apoyo</span>
             </button>
           </div>
 

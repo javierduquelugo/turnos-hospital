@@ -27,6 +27,7 @@ import {
   combinarReglasEmpresa,
   desglosarHorarioOrdinario,
   duracionHorarioMin,
+  esCodigoAusenciaIntranet,
   esCodigoExoneracionContrato,
   esFechaIsoValida,
   formatearHoraMin,
@@ -637,9 +638,11 @@ export class CatalogosSsoStore {
             : existente?.horario || (horasOrd > 0 ? `${horaIni} - ${horaFin}` : 'Descanso / Novedad');
         const activo = t.activo !== undefined ? Boolean(t.activo) : existente?.activo ?? true;
         const esAusencia =
-          t.esAusencia !== undefined
-            ? Boolean(t.esAusencia)
-            : existente?.esAusencia ?? esCodigoExoneracionContrato(cod);
+          cod === 'FAM'
+            ? false
+            : t.esAusencia !== undefined
+              ? Boolean(t.esAusencia)
+              : existente?.esAusencia ?? esCodigoAusenciaIntranet(cod);
         const prorrateaMetaContrato =
           t.prorrateaMetaContrato !== undefined
             ? Boolean(t.prorrateaMetaContrato)
@@ -647,16 +650,18 @@ export class CatalogosSsoStore {
         const bloqueaPermutas =
           t.bloqueaPermutas !== undefined
             ? Boolean(t.bloqueaPermutas)
-            : existente?.bloqueaPermutas ?? (esAusencia || cod === 'DISP' || cod === 'BLANCO');
+            : existente?.bloqueaPermutas ?? (esAusencia || cod === 'FAM' || cod === 'DISP' || cod === 'BLANCO');
         const descuentaBancoHoras = !!(t.descuentaBancoHoras ?? existente?.descuentaBancoHoras);
         const modoAmortizacionBanco =
           t.modoAmortizacionBanco ||
           existente?.modoAmortizacionBanco ||
           (cod === 'COMP' && descuentaBancoHoras ? 'DIA_HABIL_EMPRESA' : 'HORAS_FIJAS');
         const esSistemaObligatorio =
-          t.esSistemaObligatorio !== undefined
-            ? Boolean(t.esSistemaObligatorio)
-            : existente?.esSistemaObligatorio ?? CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod);
+          cod === 'FAM'
+            ? false
+            : t.esSistemaObligatorio !== undefined
+              ? Boolean(t.esSistemaObligatorio)
+              : existente?.esSistemaObligatorio ?? CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod);
 
         const recesoTandasJson = normalizarTandasBreak(
           t.recesoTandasJson,

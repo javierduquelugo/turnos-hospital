@@ -106,7 +106,7 @@
       (deshacerUltimaAccion)="cuadrante.deshacerUltimaAccion()"
       (rehacerUltimaAccion)="cuadrante.rehacerUltimaAccion()"
       (limpiarCuadranteCompleto)="cuadrante.limpiarCuadranteCompleto()"
-      (cambiarEstadoCuadrante)="cuadrante.cambiarEstadoCuadrante()"
+      (cambiarEstadoCuadrante)="cuadrante.solicitarCambioEstadoCuadrante()"
       (revertirABorrador)="cuadrante.revertirCuadranteABorrador()"
       (exportarExcelNomina)="cuadrante.exportarExcelNomina()"
       (seleccionarPincel)="cuadrante.seleccionarPincel($event)"
@@ -169,6 +169,7 @@
       [filtroReporteEmpresaId]="portalReportes.filtroReporteEmpresaId()"
       [busquedaReporteTexto]="portalReportes.busquedaReporteTexto()"
       [subVistaReportes]="portalReportes.subVistaReportes()"
+      [puedeGestionarNomina]="catalogos.puedeGestionarNomina()"
       (cambiarMes)="cambiarMes($event)"
       (cambiarAnio)="cambiarAnio($event)"
       (navegarMes)="navegarMes($event)"
@@ -178,6 +179,7 @@
       (cambiarBusquedaTexto)="portalReportes.busquedaReporteTexto.set($event)"
       (cambiarSubVista)="portalReportes.subVistaReportes.set($event)"
       (exportarExcel)="portalReportes.exportarExcelReportes()"
+      (liquidarPagoBanco)="cuadrante.liquidarPagoBancoHorasEnNomina($event.empleadoIds, $event.accion, $event.justificacion)"
     />
   }
 
@@ -498,6 +500,125 @@
         (irAPermutaDia)="irAPermutaDesdeInspector($event)">
       </app-celda-drawer>
     }
+  }
+
+  <!-- MODAL ASISTENTE DE CIERRE PARA NÓMINA CON OPCIÓN DE PAGAR BANCO DE HORAS (→ 0h) -->
+  @if (cuadrante.modalCierreNominaAbierto()) {
+    <div
+      class="cierre-banco-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Cerrar mes para Nómina y liquidación opcional de Banco de Horas"
+      (click)="cuadrante.cerrarModalCierreNomina()">
+      <div class="cierre-banco-modal" (click)="$event.stopPropagation()">
+        <div class="cierre-banco-header">
+          <div class="cierre-banco-title-group">
+            <span class="cierre-banco-icon" aria-hidden="true">🔒</span>
+            <div>
+              <h3>Cerrar para Nómina: {{ catalogos.servicioActual().nombre }} ({{ catalogos.nombreMesSeleccionado() }} {{ catalogos.anioSeleccionado() }})</h3>
+              <p class="cierre-banco-subtitle">
+                {{ cuadrante.candidatosLiquidarBancoAlCerrar().length }} colaborador(es) cierran este mes con saldo positivo en el Banco de Horas. Puedes enviar los que elijas a pago en Nómina (dejando su banco en 0h) u omitir este paso y hacerlo después en <strong>📊 Nómina y Reportes</strong>.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="cierre-banco-close"
+            aria-label="Cerrar asistente"
+            (click)="cuadrante.cerrarModalCierreNomina()">
+            ✕
+          </button>
+        </div>
+
+        <div class="cierre-banco-toolbar">
+          <span class="cierre-banco-count">
+            Seleccionados para pago a 0h: <strong>{{ cuadrante.seleccionadosLiquidarCierreIds().length }}</strong> de {{ cuadrante.candidatosLiquidarBancoAlCerrar().length }}
+          </span>
+          <div class="cierre-banco-quick-btns">
+            <button
+              type="button"
+              class="btn-outline btn-xs"
+              (click)="cuadrante.seleccionarTodosLiquidarCierre('TODOS')">
+              ☑️ Todos (> 0h)
+            </button>
+            <button
+              type="button"
+              class="btn-outline btn-xs"
+              (click)="cuadrante.seleccionarTodosLiquidarCierre('ATENCION')">
+              🟡 Atención/Críticos (≥ +14h)
+            </button>
+            <button
+              type="button"
+              class="btn-outline btn-xs"
+              (click)="cuadrante.seleccionarTodosLiquidarCierre('CRITICOS')">
+              🔴 Solo Críticos (≥ +24h)
+            </button>
+            <button
+              type="button"
+              class="btn-outline btn-xs"
+              (click)="cuadrante.seleccionarTodosLiquidarCierre('NINGUNO')">
+              ☐ Ninguno
+            </button>
+          </div>
+        </div>
+
+        <div class="cierre-banco-list">
+          @for (f of cuadrante.candidatosLiquidarBancoAlCerrar(); track f.empleado.id) {
+            @let marcado = cuadrante.seleccionadosLiquidarCierreIds().includes(f.empleado.id);
+            <label class="cierre-banco-row" [class.is-checked]="marcado">
+              <input
+                type="checkbox"
+                [checked]="marcado"
+                (change)="cuadrante.alternarSeleccionLiquidarCierre(f.empleado.id)"
+              />
+              <div class="cierre-banco-emp">
+                <strong>{{ f.empleado.nombre }}</strong>
+                <small>{{ f.empleado.categoria }} • C.C. {{ f.empleado.documento }}</small>
+              </div>
+              <div class="cierre-banco-numbers font-mono">
+                <span class="cierre-num-tag">Ant: {{ f.empleado.saldoBancoAnterior >= 0 ? '+' : '' }}{{ f.empleado.saldoBancoAnterior }}h</span>
+                <span class="cierre-num-tag">Mes: {{ f.diferenciaMes >= 0 ? '+' : '' }}{{ f.diferenciaMes }}h</span>
+                <strong
+                  class="cierre-num-total"
+                  [class.is-atencion]="f.estadoBanco === 'ATENCION'"
+                  [class.is-critico]="f.estadoBanco === 'CRITICO'">
+                  Saldo: +{{ f.saldoAntesPagoNomina }}h
+                </strong>
+                @if (marcado) {
+                  <span class="cierre-arrow-zero">➔ 💸 Pagar +{{ f.saldoAntesPagoNomina }}h (Saldo: 0h)</span>
+                }
+              </div>
+            </label>
+          }
+        </div>
+
+        <div class="cierre-banco-footer">
+          <button
+            type="button"
+            class="btn-outline"
+            (click)="cuadrante.cerrarModalCierreNomina()">
+            ✕ Cancelar
+          </button>
+          <div class="cierre-banco-footer-actions">
+            <button
+              type="button"
+              class="btn-outline"
+              (click)="cuadrante.confirmarCierreNominaDesdeModal(false)"
+              title="Cierra el mes para Nómina manteniendo los saldos en el Banco de Horas (podrás liquidarlos después en Nómina y Reportes)">
+              🔒 Solo Cerrar Mes (Omitir pago de banco)
+            </button>
+            @if (cuadrante.seleccionadosLiquidarCierreIds().length > 0) {
+              <button
+                type="button"
+                class="btn-primary"
+                (click)="cuadrante.confirmarCierreNominaDesdeModal(true)">
+                💸 Cerrar Mes y Pagar {{ cuadrante.seleccionadosLiquidarCierreIds().length }} Banco(s) (→ 0h)
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
   }
 
   <!-- MODAL DE CONFIRMACIÓN CENTRADO (VIEWPORT FIJO) -->

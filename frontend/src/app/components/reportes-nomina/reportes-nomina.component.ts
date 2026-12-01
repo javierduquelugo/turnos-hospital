@@ -232,6 +232,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                   <th>VAC / INC / LIC / FAM</th>
                   <th>Saldo Ant.</th>
                   <th>Mov. Mes</th>
+                  <th title="Horas del Banco de Horas enviadas a pago en la nómina de este mes (dejan el saldo continuo en 0h; requiere mes CERRADO_NOMINA)">Banco Pagado</th>
                   <th>Nuevo Banco</th>
                 </tr>
               </thead>
@@ -283,6 +284,38 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                       }
                     </td>
                     <td class="font-mono">
+                      @if ((r.horasPagadasNomina || 0) > 0) {
+                        <div class="banco-pay-cell">
+                          <span class="banco-pagado-pill" [title]="'Enviado a pago en Nómina: +' + r.horasPagadasNomina + 'h (Saldo dejado en 0h)'">
+                            💸 +{{ r.horasPagadasNomina }}h
+                          </span>
+                          @if (puedeGestionarNomina && r.estadoCuadranteServicio === 'CERRADO_NOMINA') {
+                            <button
+                              type="button"
+                              class="btn-banco-revert"
+                              (click)="revertirPagoBancoIndividual(r)"
+                              title="Revertir pago en nómina y devolver horas al Banco">
+                              ↩️
+                            </button>
+                          }
+                        </div>
+                      } @else if (puedeGestionarNomina && r.estadoCuadranteServicio === 'CERRADO_NOMINA' && r.usaBancoHoras !== false && r.nuevoSaldoBanco > 0) {
+                        <button
+                          type="button"
+                          class="btn-banco-pay"
+                          (click)="pagarBancoIndividual(r)"
+                          [title]="'Enviar +' + r.nuevoSaldoBanco + 'h a pago en Nómina y dejar el Banco de Horas en 0h'">
+                          💸 Pagar → 0h
+                        </button>
+                      } @else if (r.estadoCuadranteServicio !== 'CERRADO_NOMINA' && r.usaBancoHoras !== false && r.nuevoSaldoBanco > 0) {
+                        <span class="banco-lock-hint" title="Debida praxis: cierra primero el cuadrante del servicio para Nómina antes de liquidar saldos del Banco de Horas">
+                          🔒 Al cerrar
+                        </span>
+                      } @else {
+                        <span class="text-muted">0h</span>
+                      }
+                    </td>
+                    <td class="font-mono">
                       <strong [class.text-pos]="r.nuevoSaldoBanco > 0" [class.text-neg]="r.nuevoSaldoBanco < 0">
                         {{ formatearSigno(r.nuevoSaldoBanco) }}h
                       </strong>
@@ -290,7 +323,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="16" class="text-muted table-empty-cell">
+                    <td colspan="18" class="text-muted table-empty-cell">
                       No se encontraron colaboradores con los filtros seleccionados.
                     </td>
                   </tr>
@@ -377,9 +410,20 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
       <!-- TABLA 3: BANCO DE HORAS -->
       @if (subVistaReportes === 'BANCO_HORAS') {
         <div class="panel-card">
-          <div class="panel-header">
-            <h3>🏦 Estado Continuo y Semáforo del Banco de Horas</h3>
-            <span class="badge-count">{{ filas.length }} Colaboradores</span>
+          <div class="panel-header banco-panel-header">
+            <div class="banco-title-cluster">
+              <h3>🏦 Estado Continuo y Semáforo del Banco de Horas</h3>
+              <span class="badge-count">{{ filas.length }} Colaboradores</span>
+            </div>
+            @if (puedeGestionarNomina && candidatosLiquidablesEnVista.length > 0) {
+              <button
+                type="button"
+                class="btn-banco-batch"
+                (click)="pagarTodosLosCerradosEnVista()"
+                title="Enviar a pago en Nómina y dejar en 0h a todos los colaboradores con saldo positivo cuyo servicio ya está CERRADO para Nómina">
+                💸 Pagar Todos los Cerrados (> 0h) → 0h ({{ candidatosLiquidablesEnVista.length }})
+              </button>
+            }
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -395,6 +439,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                   <th>Meta Neta Mes</th>
                   <th>Amortizadas (COMP)</th>
                   <th>Diferencia Mes</th>
+                  <th title="Liquidación del saldo positivo del Banco de Horas a pago en Nómina (deja el Nuevo Saldo Continuo en 0h; exige servicio CERRADO_NOMINA)">Pago en Nómina</th>
                   <th>Nuevo Saldo Continuo</th>
                   <th>Semáforo de Riesgo</th>
                 </tr>
@@ -436,11 +481,45 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                       }
                     </td>
                     <td class="font-mono">
+                      @if ((r.horasPagadasNomina || 0) > 0) {
+                        <div class="banco-pay-cell">
+                          <span class="banco-pagado-pill" [title]="'Enviado a pago en Nómina: +' + r.horasPagadasNomina + 'h (Saldo dejado en 0h)'">
+                            ✅ +{{ r.horasPagadasNomina }}h a Nómina
+                          </span>
+                          @if (puedeGestionarNomina && r.estadoCuadranteServicio === 'CERRADO_NOMINA') {
+                            <button
+                              type="button"
+                              class="btn-banco-revert"
+                              (click)="revertirPagoBancoIndividual(r)"
+                              title="Revertir pago en nómina y restituir horas al Banco">
+                              ↩️ Revertir
+                            </button>
+                          }
+                        </div>
+                      } @else if (puedeGestionarNomina && r.estadoCuadranteServicio === 'CERRADO_NOMINA' && r.usaBancoHoras !== false && r.nuevoSaldoBanco > 0) {
+                        <button
+                          type="button"
+                          class="btn-banco-pay"
+                          (click)="pagarBancoIndividual(r)"
+                          [title]="'Enviar +' + r.nuevoSaldoBanco + 'h a pago en Nómina y dejar el Banco de Horas en 0h'">
+                          💸 Pagar +{{ r.nuevoSaldoBanco }}h → 0h
+                        </button>
+                      } @else if (r.estadoCuadranteServicio !== 'CERRADO_NOMINA' && r.usaBancoHoras !== false && r.nuevoSaldoBanco > 0) {
+                        <span class="banco-lock-hint" title="Debida praxis: cierra primero el cuadrante del servicio para Nómina antes de liquidar saldos del Banco de Horas">
+                          🔒 Cierra el mes para liquidar
+                        </span>
+                      } @else {
+                        <span class="text-muted">0h</span>
+                      }
+                    </td>
+                    <td class="font-mono">
                       <strong>{{ formatearSigno(r.nuevoSaldoBanco) }}h</strong>
                     </td>
                     <td>
                       @if (r.usaBancoHoras === false) {
                         <span class="rep-nobanco-pill">Regla Sin Banco</span>
+                      } @else if ((r.horasPagadasNomina || 0) > 0) {
+                        <span class="banco-badge-final status-ok">💸 Liquidado en Nómina (0h)</span>
                       } @else if (r.estadoBanco === 'CRITICO') {
                         <span class="banco-badge-final status-danger">🔴 Crítico ({{ formatearSigno(r.nuevoSaldoBanco) }}h)</span>
                       } @else if (r.estadoBanco === 'ATENCION') {
@@ -452,7 +531,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="12" class="text-muted table-empty-cell">
+                    <td colspan="13" class="text-muted table-empty-cell">
                       No se encontraron colaboradores con los filtros seleccionados.
                     </td>
                   </tr>
@@ -571,6 +650,7 @@ export class ReportesNominaComponent {
   @Input() filtroReporteEmpresaId = 'TODOS';
   @Input() busquedaReporteTexto = '';
   @Input() subVistaReportes: SubVistaReportes = 'PRE_NOMINA';
+  @Input() puedeGestionarNomina = false;
 
   @Output() cambiarMes = new EventEmitter<number>();
   @Output() cambiarAnio = new EventEmitter<number>();
@@ -581,6 +661,46 @@ export class ReportesNominaComponent {
   @Output() cambiarBusquedaTexto = new EventEmitter<string>();
   @Output() cambiarSubVista = new EventEmitter<SubVistaReportes>();
   @Output() exportarExcel = new EventEmitter<void>();
+  @Output() liquidarPagoBanco = new EventEmitter<{
+    empleadoIds: string[];
+    accion: 'PAGAR_A_CERO' | 'REVERTIR';
+    justificacion?: string;
+  }>();
+
+  get candidatosLiquidablesEnVista(): any[] {
+    return (this.filas || []).filter(
+      (r) =>
+        r.estadoCuadranteServicio === 'CERRADO_NOMINA' &&
+        r.usaBancoHoras !== false &&
+        (r.horasPagadasNomina || 0) === 0 &&
+        r.nuevoSaldoBanco > 0
+    );
+  }
+
+  pagarBancoIndividual(r: any): void {
+    if (!r?.emp?.id) return;
+    this.liquidarPagoBanco.emit({
+      empleadoIds: [r.emp.id],
+      accion: 'PAGAR_A_CERO',
+    });
+  }
+
+  revertirPagoBancoIndividual(r: any): void {
+    if (!r?.emp?.id) return;
+    this.liquidarPagoBanco.emit({
+      empleadoIds: [r.emp.id],
+      accion: 'REVERTIR',
+    });
+  }
+
+  pagarTodosLosCerradosEnVista(): void {
+    const ids = this.candidatosLiquidablesEnVista.map((r) => r.emp.id);
+    if (ids.length === 0) return;
+    this.liquidarPagoBanco.emit({
+      empleadoIds: ids,
+      accion: 'PAGAR_A_CERO',
+    });
+  }
 
   /** Franjas y recargos legales base vigentes del periodo (Art. 160/168/179 CST, Ley 2466/2025). */
   get normativa(): ReturnType<typeof resumenNormativoPeriodo> {

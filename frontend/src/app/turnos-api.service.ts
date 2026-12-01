@@ -274,6 +274,28 @@ export class TurnosApiService {
     return this.http.post(`${this.baseUrl}/liquidacion/recalcular`, body || {});
   }
 
+  pagarBancoHorasNomina(payload: {
+    anio: number;
+    mes: number;
+    empleadoIds: string[];
+    accion: 'PAGAR_A_CERO' | 'REVERTIR';
+    justificacion?: string;
+  }): Observable<{
+    ok: boolean;
+    anio: number;
+    mes: number;
+    accion: 'PAGAR_A_CERO' | 'REVERTIR';
+    actualizados: Array<{
+      empleadoId: string;
+      nombre: string;
+      saldoAntesPago: number;
+      horasPagadasNomina: number;
+      saldoFinalAcumulado: number;
+    }>;
+  }> {
+    return this.http.post<any>(`${this.baseUrl}/liquidacion/pagar-banco-nomina`, payload);
+  }
+
   // 2. Festivos Oficiales y Días Cívicos (Caché RAM en NestJS)
   getFestivos(anio: number): Observable<{ festivos: FestivoEntry[] }> {
     return this.http.get<{ festivos: FestivoEntry[] }>(
@@ -314,6 +336,7 @@ export class TurnosApiService {
       >
     >;
     saldosConsolidados: Record<string, number>;
+    horasPagadasNominaMap?: Record<string, number>;
   }> {
     return this.http.get<any>(`${this.baseUrl}/cuadrantes/estado-global?anio=${anio}`);
   }
@@ -323,6 +346,8 @@ export class TurnosApiService {
     anio: number;
     mes: number;
     estado: 'BORRADOR' | 'PUBLICADO' | 'CERRADO_NOMINA';
+    iniciarBorrador?: boolean;
+    empleadoIdsLiquidarBanco?: string[];
     saldosConsolidados?: {
       empleadoId: string;
       saldoInicial: number;

@@ -310,9 +310,11 @@ prueba('resumenNormativoPeriodo detecta meses de transición y nov-2026 estable'
 prueba('semáforo banco de horas y redondeo r2', () => {
   assert.strictEqual(r2(12.345), 12.35);
   assert.strictEqual(evaluarEstadoBancoHoras(0), 'EQUILIBRADO');
-  assert.strictEqual(evaluarEstadoBancoHoras(18.1), 'ATENCION');
+  assert.strictEqual(evaluarEstadoBancoHoras(13.99), 'EQUILIBRADO');
+  assert.strictEqual(evaluarEstadoBancoHoras(14), 'ATENCION');
+  assert.strictEqual(evaluarEstadoBancoHoras(23.99), 'ATENCION');
   assert.strictEqual(evaluarEstadoBancoHoras(-6.5), 'ATENCION');
-  assert.strictEqual(evaluarEstadoBancoHoras(30.1), 'CRITICO');
+  assert.strictEqual(evaluarEstadoBancoHoras(24), 'CRITICO');
   assert.strictEqual(evaluarEstadoBancoHoras(-18.1), 'CRITICO');
 });
 prueba('evaluarJornadaSemanalPeriodo: permite rotación Art. 165 (48/36/42 → 42h) y alerta exceso promedio o >54h', () => {

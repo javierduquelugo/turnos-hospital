@@ -33,7 +33,7 @@ export type VistaApp =
             class="logo-badge"
             aria-label="Fijar o desanclar menú lateral"
             (click)="alternarFijarSidebar.emit()"
-            title="ESE Hospital San Rafael Yolombó">
+            title="ESE Hospital San Rafael Yolombó (Clic para fijar o soltar menú)">
             <img src="assets/logo-hospital-yolombo.jpg" alt="Logo Hospital San Rafael Yolombó" class="logo-yolombo-img" />
           </button>
           @if (!sidebarContraido) {
@@ -42,15 +42,6 @@ export type VistaApp =
               <div class="app-subtitle">YOLOMBÓ <span class="badge-sello-vida">• Turnos</span></div>
             </div>
           }
-          <button
-            type="button"
-            class="btn-collapse-side"
-            [class.pinned]="sidebarFijo"
-            [attr.aria-label]="sidebarFijo ? 'Desanclar menú lateral' : 'Fijar menú lateral abierto'"
-            (click)="alternarFijarSidebar.emit()"
-            [title]="sidebarFijo ? 'Desanclar menú (Modo flotante automático)' : 'Fijar menú lateral abierto'">
-            {{ sidebarFijo ? '📌' : (sidebarContraido ? '»' : '📌') }}
-          </button>
         </div>
 
         <nav class="side-menu" aria-label="Menú principal">

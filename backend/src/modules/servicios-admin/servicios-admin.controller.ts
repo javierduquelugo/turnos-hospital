@@ -460,7 +460,7 @@ export class ServiciosAdminController {
           actualizados++;
         }
       }
-    });
+    }, { maxWait: 20000, timeout: 30000 });
 
     const empresasPendientes = Array.from(empresasPendientesMap.values());
     return {
@@ -479,9 +479,28 @@ export class ServiciosAdminController {
   // 1.2 Listar el catálogo maestro de tipos de turno
   @Get('turnos')
   async listarTiposTurno() {
-    return this.prisma.tipoTurno.findMany({
+    const lista = await this.prisma.tipoTurno.findMany({
       orderBy: [{ esSistemaObligatorio: 'desc' }, { codigo: 'asc' }],
     });
+    const fam = lista.find((t: any) => String(t.codigo || '').toUpperCase() === 'FAM');
+    if (fam && (fam.esSistemaObligatorio || fam.esAusencia)) {
+      if (typeof this.prisma.tipoTurno.update === 'function') {
+        try {
+          await this.prisma.tipoTurno.update({
+            where: { codigo: 'FAM' },
+            data: {
+              esSistemaObligatorio: false,
+              esAusencia: false,
+              prorrateaMetaContrato: true,
+            },
+          });
+        } catch {}
+      }
+      fam.esSistemaObligatorio = false;
+      fam.esAusencia = false;
+      fam.prorrateaMetaContrato = true;
+    }
+    return lista;
   }
 
   // 1.3 Crear o actualizar un tipo de turno en el catálogo maestro (PostgreSQL)
@@ -526,8 +545,9 @@ export class ServiciosAdminController {
         : null;
 
     const esSistemaObligatorio =
-      Boolean((existente as any)?.esSistemaObligatorio) ||
-      CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod);
+      cod !== 'FAM' &&
+      (Boolean((existente as any)?.esSistemaObligatorio) ||
+        CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod));
 
     if (esSistemaObligatorio && data.activo === false) {
       throw new ConflictException(
@@ -784,7 +804,7 @@ export class ServiciosAdminController {
     if (!tipo) {
       throw new NotFoundException(`No se encontró el turno "${cod}".`);
     }
-    if (tipo.esSistemaObligatorio || CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod)) {
+    if (cod !== 'FAM' && (tipo.esSistemaObligatorio || CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod))) {
       throw new ConflictException(
         `El turno "${cod}" es obligatorio del sistema y no puede archivarse.`
       );
@@ -810,7 +830,7 @@ export class ServiciosAdminController {
     if (!tipo) {
       throw new NotFoundException(`No se encontró el turno "${cod}".`);
     }
-    if (tipo.esSistemaObligatorio || CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod)) {
+    if (cod !== 'FAM' && (tipo.esSistemaObligatorio || CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS.has(cod))) {
       throw new ConflictException(
         `El turno "${cod}" es obligatorio del sistema y está protegido contra eliminación.`
       );

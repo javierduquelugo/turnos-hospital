@@ -49,6 +49,8 @@ export interface ActualizarEstadoCuadranteDto {
   anio: number;
   mes: number;
   estado: 'BORRADOR' | 'PUBLICADO' | 'CERRADO_NOMINA';
+  iniciarBorrador?: boolean;
+  empleadoIdsLiquidarBanco?: string[];
   saldosConsolidados?: {
     empleadoId: string;
     saldoInicial: number;
@@ -550,6 +552,7 @@ export class CuadrantesController {
           anio: true,
           mes: true,
           saldoFinalAcumulado: true,
+          horasPagadasNomina: true,
         },
       }),
       typeof (this.prisma as any).solicitudTiempoAdicional?.findMany === 'function'
@@ -680,8 +683,14 @@ export class CuadrantesController {
     }
 
     const saldosConsolidados: Record<string, number> = {};
+    const horasPagadasNominaMap: Record<string, number> = {};
     for (const s of saldos) {
-      saldosConsolidados[`${s.empleadoId}::${s.anio}-${s.mes}`] = s.saldoFinalAcumulado;
+      const key = `${s.empleadoId}::${s.anio}-${s.mes}`;
+      saldosConsolidados[key] = s.saldoFinalAcumulado;
+      const hPag = Number((s as any).horasPagadasNomina) || 0;
+      if (hPag > 0) {
+        horasPagadasNominaMap[key] = r2(hPag);
+      }
     }
 
     return {
@@ -689,6 +698,7 @@ export class CuadrantesController {
       estados,
       asignacionesPorPeriodo,
       saldosConsolidados,
+      horasPagadasNominaMap,
     };
   }
 
@@ -883,13 +893,31 @@ export class CuadrantesController {
           for (const s of dto.saldosConsolidados || []) {
             if (s?.empleadoId) fallbacks.set(s.empleadoId, Number(s.saldoInicial) || 0);
           }
+          const esReaperturaDesdeCerrado =
+            estadoAnterior === EstadoCuadrante.CERRADO_NOMINA &&
+            estadoEnum === EstadoCuadrante.PUBLICADO;
+          const empIdsLiquidar =
+            estadoEnum === EstadoCuadrante.CERRADO_NOMINA &&
+            Array.isArray(dto.empleadoIdsLiquidarBanco)
+              ? dto.empleadoIdsLiquidarBanco.filter(Boolean)
+              : [];
+
+          const tieneOpcionesPago = esReaperturaDesdeCerrado || empIdsLiquidar.length > 0;
           await this.liquidacionService.consolidarSaldosBancoServicio(
             dto.servicioId,
             anio,
             mes,
             fallbacks,
             true,
-            tx
+            tx,
+            ...(tieneOpcionesPago
+              ? [
+                  {
+                    resetPagosNomina: esReaperturaDesdeCerrado,
+                    liquidarABancoCeroEmpIds: empIdsLiquidar,
+                  },
+                ]
+              : [])
           );
         } else if (dto.estado === 'BORRADOR') {
           await this.liquidacionService.invalidarSaldosMesYCascada(
@@ -902,7 +930,7 @@ export class CuadrantesController {
 
         return cuad;
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
 
     return {
@@ -1172,7 +1200,7 @@ export class CuadrantesController {
           advertenciasReglas: validacion.alertas,
         };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -1319,7 +1347,7 @@ export class CuadrantesController {
           horas,
         };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -1450,7 +1478,7 @@ export class CuadrantesController {
 
         return { ok: true, id: asignacionId, nota: notaGuardar };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -1599,7 +1627,7 @@ export class CuadrantesController {
 
         return { ok: true, id: asignacionId, fijada };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -1860,7 +1888,7 @@ export class CuadrantesController {
           codigo: codigoGuardar,
         };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -2212,7 +2240,7 @@ export class CuadrantesController {
 
         return { ok: true, totalGuardadas: celdasFiltradas.length, omitidasFijadas };
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
   }
 
@@ -2528,14 +2556,14 @@ export class CuadrantesController {
                   esDetalleLote: false,
                 },
               });
-            }
 
-            if (cuad.estado !== EstadoCuadrante.BORRADOR) {
-              serviciosPeriodosPublicados.set(`${emp.servicioBaseId}::${anioDia}-${mesDia}`, {
-                servicioId: emp.servicioBaseId,
-                anio: anioDia,
-                mes: mesDia,
-              });
+              if (cuad.estado !== EstadoCuadrante.BORRADOR) {
+                serviciosPeriodosPublicados.set(`${emp.servicioBaseId}::${anioDia}-${mesDia}`, {
+                  servicioId: emp.servicioBaseId,
+                  anio: anioDia,
+                  mes: mesDia,
+                });
+              }
             }
 
             diaIso = sumarDiasIso(diaIso, 1);
@@ -2568,7 +2596,7 @@ export class CuadrantesController {
           );
         }
       },
-      { timeout: 20000 }
+      { maxWait: 20000, timeout: 30000 }
     );
 
     return {

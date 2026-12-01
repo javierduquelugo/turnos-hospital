@@ -264,6 +264,9 @@ export interface DatosEmpleadoPortal {
             </div>
             <div class="kpi-sub">
               Saldo ant: <b>{{ formatearSigno(portal.empleado.saldoBancoAnterior) }}h</b> • En {{ nombreMesSeleccionado }}: <b>{{ formatearSigno(portal.diferenciaMes) }}h</b>
+              @if ((portal['horasPagadasNomina'] || 0) > 0) {
+                <span> • 💸 <b>-{{ portal['horasPagadasNomina'] }}h</b> pagadas en Nómina</span>
+              }
             </div>
           </div>
 

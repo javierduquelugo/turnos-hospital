@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   Injectable,
   Logger,
@@ -9,6 +11,7 @@ import {
   OnModuleInit,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -434,7 +437,11 @@ export class LiquidacionService implements OnModuleInit {
     mes: number,
     fallbacksSaldoInicial = new Map<string, number>(),
     cascada = true,
-    tx?: Prisma.TransactionClient
+    tx?: Prisma.TransactionClient,
+    opciones?: {
+      resetPagosNomina?: boolean;
+      liquidarABancoCeroEmpIds?: string[];
+    }
   ): Promise<void> {
     const db = tx || this.prisma;
     const primerDia = new Date(Date.UTC(anio, mes - 1, 1));
@@ -460,7 +467,7 @@ export class LiquidacionService implements OnModuleInit {
     if (empleados.length === 0) return;
 
     const empIds = empleados.map((e) => e.id);
-    const [asignacionesMes, saldosPreviosDb, solicitudesAprobadasMes] = await Promise.all([
+    const [asignacionesMes, saldosPreviosDb, saldosMesActualDb, solicitudesAprobadasMes] = await Promise.all([
       db.asignacionTurno.findMany({
         where: {
           empleadoId: { in: empIds },
@@ -476,6 +483,14 @@ export class LiquidacionService implements OnModuleInit {
         },
         orderBy: [{ anio: 'desc' }, { mes: 'desc' }],
         select: { empleadoId: true, saldoFinalAcumulado: true },
+      }),
+      db.bancoHorasSaldo.findMany({
+        where: {
+          empleadoId: { in: empIds },
+          anio,
+          mes,
+        },
+        select: { empleadoId: true, horasPagadasNomina: true },
       }),
       typeof (db as any).solicitudTiempoAdicional?.findMany === 'function'
         ? (db as any).solicitudTiempoAdicional.findMany({
@@ -495,6 +510,15 @@ export class LiquidacionService implements OnModuleInit {
         mapaPrevDb.set(s.empleadoId, s.saldoFinalAcumulado);
       }
     }
+
+    const mapaPagosMesActualDb = new Map<string, number>();
+    for (const s of Array.isArray(saldosMesActualDb) ? saldosMesActualDb : []) {
+      const hPag = Number((s as any).horasPagadasNomina) || 0;
+      if (hPag > 0) {
+        mapaPagosMesActualDb.set(s.empleadoId, r2(hPag));
+      }
+    }
+    const setLiquidarCero = new Set<string>(opciones?.liquidarABancoCeroEmpIds || []);
 
     const asigsPorEmp = new Map<string, typeof asignacionesMes>();
     for (const a of asignacionesMes) {
@@ -557,7 +581,16 @@ export class LiquidacionService implements OnModuleInit {
           : tieneTurnosOperativos
             ? r2(horasTrabajadas - meta.horasContratadasEfectivas - horasAmortizadasComp)
             : 0;
-      const saldoFinalAcumulado = r2(saldoInicial + diferenciaMes);
+      const saldoAntesPago = r2(saldoInicial + diferenciaMes);
+      let horasPagadasNomina = 0;
+      if (opciones?.resetPagosNomina) {
+        horasPagadasNomina = 0;
+      } else if (setLiquidarCero.has(emp.id)) {
+        horasPagadasNomina = saldoAntesPago > 0 ? saldoAntesPago : 0;
+      } else {
+        horasPagadasNomina = r2(Math.max(0, mapaPagosMesActualDb.get(emp.id) || 0));
+      }
+      const saldoFinalAcumulado = r2(saldoAntesPago - horasPagadasNomina);
 
       return db.bancoHorasSaldo.upsert({
         where: {
@@ -575,6 +608,7 @@ export class LiquidacionService implements OnModuleInit {
           empresaCodigoSnapshot,
           horasAmortizadasComp,
           diferenciaMes,
+          horasPagadasNomina,
           saldoFinalAcumulado,
         },
         create: {
@@ -592,6 +626,7 @@ export class LiquidacionService implements OnModuleInit {
           empresaCodigoSnapshot,
           horasAmortizadasComp,
           diferenciaMes,
+          horasPagadasNomina,
           saldoFinalAcumulado,
         },
       });
@@ -1014,6 +1049,178 @@ export class LiquidacionService implements OnModuleInit {
     } catch {}
     return Array.from(CODIGOS_TURNOS_SISTEMA_OBLIGATORIOS).filter((c) => c !== 'BLANCO');
   }
+
+  /**
+   * Liquida a 0h (pago en nómina) o revierte el pago del Banco de Horas para 1 o más colaboradores
+   * sobre un periodo cuyo cuadrante de servicio base esté en estado `CERRADO_NOMINA`.
+   * Propaga en cascada el nuevo `saldoFinalAcumulado` hacia el `saldoInicial` de meses posteriores abiertos.
+   */
+  async liquidarPagoBancoHorasNomina(dto: {
+    anio: number;
+    mes: number;
+    empleadoIds: string[];
+    accion: 'PAGAR_A_CERO' | 'REVERTIR';
+    justificacion?: string;
+    actorNombre?: string;
+  }) {
+    const anio = Number(dto?.anio);
+    const mes = Number(dto?.mes);
+    if (!Number.isInteger(anio) || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+      throw new BadRequestException('Debe indicar anio y mes válidos (1–12).');
+    }
+    const empIds = Array.from(
+      new Set((Array.isArray(dto?.empleadoIds) ? dto.empleadoIds : []).filter(Boolean))
+    );
+    if (empIds.length === 0) {
+      throw new BadRequestException('Debe seleccionar al menos un colaborador.');
+    }
+    if (dto.accion !== 'PAGAR_A_CERO' && dto.accion !== 'REVERTIR') {
+      throw new BadRequestException('Acción inválida. Use PAGAR_A_CERO o REVERTIR.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const empleados = await tx.empleado.findMany({
+        where: { id: { in: empIds } },
+        select: {
+          id: true,
+          nombre: true,
+          documento: true,
+          servicioBaseId: true,
+          servicioBase: { select: { nombre: true } },
+        },
+      });
+      if (empleados.length === 0) {
+        throw new BadRequestException('No se encontraron los colaboradores seleccionados.');
+      }
+
+      const serviciosBaseIds = Array.from(new Set(empleados.map((e) => e.servicioBaseId)));
+      const cuadrantes = await tx.cuadrante.findMany({
+        where: {
+          anio,
+          mes,
+          servicioId: { in: serviciosBaseIds },
+        },
+        select: { servicioId: true, estado: true },
+      });
+      const estadoPorSrv = new Map(cuadrantes.map((c) => [c.servicioId, c.estado]));
+
+      for (const emp of empleados) {
+        const est = estadoPorSrv.get(emp.servicioBaseId);
+        if (est !== 'CERRADO_NOMINA') {
+          throw new ConflictException(
+            `El cuadrante del servicio "${emp.servicioBase?.nombre || emp.servicioBaseId}" en ${anio}-${String(mes).padStart(2, '0')} aún no está CERRADO para Nómina (estado actual: ${est || 'SIN_PLANIFICAR'}). Cierre primero el mes antes de liquidar el Banco de Horas.`
+          );
+        }
+      }
+
+      // Asegurar que exista el registro consolidado base antes de aplicar el pago/reversión
+      for (const srvId of serviciosBaseIds) {
+        await this.consolidarSaldosBancoServicio(srvId, anio, mes, new Map(), false, tx);
+      }
+
+      const saldosActuales = await tx.bancoHorasSaldo.findMany({
+        where: {
+          empleadoId: { in: empIds },
+          anio,
+          mes,
+        },
+      });
+      const saldoPorEmp = new Map(saldosActuales.map((s) => [s.empleadoId, s]));
+
+      const actualizados: Array<{
+        empleadoId: string;
+        nombre: string;
+        saldoAntesPago: number;
+        horasPagadasNomina: number;
+        saldoFinalAcumulado: number;
+      }> = [];
+
+      const actor = (dto.actorNombre || '').trim() || 'Gestión de Nómina';
+      const mesesNombres = [
+        '',
+        'Enero',
+        'Febrero',
+        'Marzo',
+        'Abril',
+        'Mayo',
+        'Junio',
+        'Julio',
+        'Agosto',
+        'Septiembre',
+        'Octubre',
+        'Noviembre',
+        'Diciembre',
+      ];
+      const mesNom = mesesNombres[mes] || String(mes);
+
+      for (const emp of empleados) {
+        const reg = saldoPorEmp.get(emp.id);
+        if (!reg) continue;
+        const saldoAntesPago = r2(Number(reg.saldoInicial || 0) + Number(reg.diferenciaMes || 0));
+
+        let nuevoPago = 0;
+        if (dto.accion === 'PAGAR_A_CERO') {
+          if (saldoAntesPago <= 0) continue;
+          nuevoPago = saldoAntesPago;
+        } else {
+          nuevoPago = 0;
+        }
+        const nuevoSaldoFinal = r2(saldoAntesPago - nuevoPago);
+
+        await tx.bancoHorasSaldo.update({
+          where: { id: reg.id },
+          data: {
+            horasPagadasNomina: nuevoPago,
+            saldoFinalAcumulado: nuevoSaldoFinal,
+          },
+        });
+
+        actualizados.push({
+          empleadoId: emp.id,
+          nombre: emp.nombre,
+          saldoAntesPago,
+          horasPagadasNomina: nuevoPago,
+          saldoFinalAcumulado: nuevoSaldoFinal,
+        });
+
+        if (typeof (tx as any).auditoriaCambio?.create === 'function') {
+          const justifBase =
+            dto.accion === 'PAGAR_A_CERO'
+              ? `Liquidación y pago en Nómina del Banco de Horas (${mesNom} ${anio}): +${nuevoPago}h enviadas a pago en nómina, saldo final puesto en 0h.`
+              : `Reversión de pago de Banco de Horas en Nómina (${mesNom} ${anio}): se restituyen +${saldoAntesPago}h al saldo acumulado del colaborador.`;
+          await tx.auditoriaCambio.create({
+            data: {
+              servicioId: emp.servicioBaseId,
+              empleadoId: emp.id,
+              actorId: actor,
+              tipoAccion: 'ESTADO_CUADRANTE',
+              turnoAnterior: dto.accion === 'PAGAR_A_CERO' ? `+${saldoAntesPago}h` : '0h (Pagado)',
+              turnoNuevo: dto.accion === 'PAGAR_A_CERO' ? '0h (Pagado Nómina)' : `+${saldoAntesPago}h`,
+              justificacion: dto.justificacion?.trim()
+                ? `${justifBase} Motivo: ${dto.justificacion.trim()}`
+                : justifBase,
+              faseCuadrante: 'CERRADO_NOMINA',
+              origenAccion: 'BANCO_HORAS_NOMINA',
+              esDetalleLote: empleados.length > 1,
+            },
+          });
+        }
+      }
+
+      for (const srvId of serviciosBaseIds) {
+        const empsSrv = empleados.filter((e) => e.servicioBaseId === srvId).map((e) => e.id);
+        await this.recalcularCascadaPosterior(srvId, empsSrv, anio, mes, tx);
+      }
+
+      return {
+        ok: true,
+        anio,
+        mes,
+        accion: dto.accion,
+        actualizados,
+      };
+    }, { maxWait: 20000, timeout: 30000 });
+  }
 }
 
 @Controller('api/v1/liquidacion')
@@ -1105,6 +1312,37 @@ export class LiquidacionController {
       ...res,
       mensaje: `Recálculo normativo completado: ${res.actualizadas} asignaciones actualizadas de ${res.evaluadas} evaluadas.`,
     };
+  }
+
+  @Post('pagar-banco-nomina')
+  async pagarBancoHorasNomina(
+    @Body()
+    body: {
+      anio: number;
+      mes: number;
+      empleadoIds: string[];
+      accion: 'PAGAR_A_CERO' | 'REVERTIR';
+      justificacion?: string;
+    },
+    @Req() req?: any
+  ) {
+    const uSso = req?.usuarioSso;
+    if (uSso) {
+      const perms: string[] = Array.isArray(uSso.permisos) ? uSso.permisos : [];
+      const tienePermisoNomina =
+        uSso.rol === 'ADMIN_TH' ||
+        perms.includes('TurnosNominaGestionar') ||
+        perms.includes('TurnosConfiguracionAdmin');
+      if (!tienePermisoNomina) {
+        throw new ForbiddenException(
+          'Acceso denegado: liquidar o revertir el pago del Banco de Horas en Nómina requiere el permiso TurnosNominaGestionar.'
+        );
+      }
+    }
+    return this.service.liquidarPagoBancoHorasNomina({
+      ...body,
+      actorNombre: uSso?.nombre,
+    });
   }
 }
 

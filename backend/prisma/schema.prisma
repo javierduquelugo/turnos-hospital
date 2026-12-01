@@ -315,7 +315,8 @@ model BancoHorasSaldo {
   empresaCodigoSnapshot    String?
   horasAmortizadasComp     Float    @default(0)
   diferenciaMes            Float    @default(0)
-  saldoFinalAcumulado      Float    @default(0) // Pasa como saldoInicial al mes M+1
+  horasPagadasNomina       Float    @default(0) // Horas del banco liquidadas/pagadas en la nómina de este mes (dejan el saldo en 0h)
+  saldoFinalAcumulado      Float    @default(0) // (saldoInicial + diferenciaMes - horasPagadasNomina) -> Pasa como saldoInicial al mes M+1
   actualizadoEn            DateTime @updatedAt
 
   @@unique([empleadoId, anio, mes])

@@ -267,7 +267,8 @@ export class PortalReportesStore {
       mes,
       saldoCalculado,
       undefined,
-      predFest
+      predFest,
+      this.cuadrante.horasPagadasNominaMap()[keyPeriodo] || 0
     );
     const servicioBase = this.catalogos.servicios().find((s) => s.id === emp.servicioBaseId) || this.catalogos.servicioActual();
     const empConSaldo: EmpleadoHospital = {
@@ -490,6 +491,8 @@ export class PortalReportesStore {
     const anio = this.catalogos.anioSeleccionado();
     const mes = this.catalogos.mesSeleccionado();
     const saldos = this.cuadrante.saldosConsolidadosMap();
+    const pagosNomina = this.cuadrante.horasPagadasNominaMap();
+    const estados = this.cuadrante.estadosPorCuadrante();
     const mapaContinuo = this.cuadrante.mapaSaldosContinuos();
     const predFest = (iso: string) => Boolean(FestivosColombiaHelper.esFestivo(iso));
 
@@ -499,6 +502,7 @@ export class PortalReportesStore {
       const celdasEmp = matriz[emp.id] || {};
       const keyPeriodo = `${emp.id}::${anio}-${mes}`;
       const saldoCalculado = mapaContinuo[keyPeriodo]?.saldoInicial;
+      const estadoCuadranteServicio = estados[`${emp.servicioBaseId}::${anio}-${mes}`] || 'SIN_PLANIFICAR';
 
       const metricas = calcularMetricasMesColaborador(
         emp,
@@ -510,7 +514,8 @@ export class PortalReportesStore {
         mes,
         saldoCalculado,
         undefined,
-        predFest
+        predFest,
+        pagosNomina[keyPeriodo] || 0
       );
 
       return {
@@ -520,6 +525,7 @@ export class PortalReportesStore {
           horasSemanalesAplicadas: metricas.horasSemanalesAplicadas,
         },
         servicioNombre,
+        estadoCuadranteServicio,
         horasContratoMes: metricas.horasContratadasNominales,
         saldoBancoAnterior: metricas.saldoAntReal,
         ...metricas,
@@ -833,7 +839,7 @@ export class PortalReportesStore {
     let lineas: string[] = [];
 
     if (sub === 'PRE_NOMINA') {
-      header = 'Periodo;Documento;Colaborador;Servicio;Cargo;Empresa;Regimen_Semanal_H;Dias_Habiles_Mes;Dias_Habiles_Prorrateados;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;HOD;HON;HDFD;HDFN;Tiempo_Adicional_Aprobado_H;Total_Mes;Amortizadas_COMP_H;Recargo_Nocturno_Pct;Recargo_Dominical_Festivo_Pct;Recargo_Nocturno_Dominical_Festivo_Pct;Domingos_Laborados;Dom_Fest_Laborados;Compensatorio_CST;VAC_Dias;INC_Dias;LIC_Dias;FAM_Dias;Saldo_Banco_Ant;Mov_Mes;Nuevo_Saldo_Banco';
+      header = 'Periodo;Documento;Colaborador;Servicio;Cargo;Empresa;Regimen_Semanal_H;Dias_Habiles_Mes;Dias_Habiles_Prorrateados;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;HOD;HON;HDFD;HDFN;Tiempo_Adicional_Aprobado_H;Total_Mes;Amortizadas_COMP_H;Recargo_Nocturno_Pct;Recargo_Dominical_Festivo_Pct;Recargo_Nocturno_Dominical_Festivo_Pct;Domingos_Laborados;Dom_Fest_Laborados;Compensatorio_CST;VAC_Dias;INC_Dias;LIC_Dias;FAM_Dias;Saldo_Banco_Ant;Mov_Mes;Banco_Pagado_Nomina_H;Nuevo_Saldo_Banco';
       lineas = filas.map((f) =>
         [
           periodoCsv,
@@ -867,6 +873,7 @@ export class PortalReportesStore {
           f.diasFam,
           numeroCsv(f.saldoBancoAnterior),
           numeroCsv(f.diferenciaMes),
+          numeroCsv(f.horasPagadasNomina ?? 0),
           numeroCsv(f.nuevoSaldoBanco),
         ].join(';')
       );
@@ -889,7 +896,7 @@ export class PortalReportesStore {
         ].join(';')
       );
     } else if (sub === 'BANCO_HORAS') {
-      header = 'Periodo;Documento;Colaborador;Servicio;Cargo;Empresa;Regimen_Semanal_H;Dias_Habiles_Mes;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;Saldo_Anterior;Horas_Trabajadas;Amortizadas_COMP;Mov_Mes;Nuevo_Saldo_Continuo;Estado_Riesgo';
+      header = 'Periodo;Documento;Colaborador;Servicio;Cargo;Empresa;Regimen_Semanal_H;Dias_Habiles_Mes;Meta_Nominal_H;Prorrateo_H;Meta_Neta_H;Saldo_Anterior;Horas_Trabajadas;Amortizadas_COMP;Mov_Mes;Banco_Pagado_Nomina_H;Nuevo_Saldo_Continuo;Estado_Riesgo';
       lineas = filas.map((f) =>
         [
           periodoCsv,
@@ -907,6 +914,7 @@ export class PortalReportesStore {
           numeroCsv(f.horasTrabajadas),
           numeroCsv(f.horasAmortizadasComp),
           numeroCsv(f.diferenciaMes),
+          numeroCsv(f.horasPagadasNomina ?? 0),
           numeroCsv(f.nuevoSaldoBanco),
           csvTexto(f.estadoBanco),
         ].join(';')
