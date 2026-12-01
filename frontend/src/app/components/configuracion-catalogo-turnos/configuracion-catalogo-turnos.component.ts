@@ -205,8 +205,8 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                         ☕ Break {{ t.recesoTandasJson?.[0]?.duracionMin || 30 }}m Pagado
                       </span>
                     } @else if (t.minutosAlmuerzo && t.minutosAlmuerzo > 0) {
-                      <span class="badge-custom-sm" title="Tiempo de break/almuerzo no computable descontado de la jornada (Art. 167 CST)">
-                        🍽️ -{{ t.minutosAlmuerzo }}m Break CST
+                      <span class="badge-custom-sm" title="Tiempo de break/almuerzo no computable descontado de la jornada">
+                        🍽️ -{{ t.minutosAlmuerzo }}m Break
                       </span>
                     }
                     @if (t.recesoHabilitado && t.recesoTandasJson && t.recesoTandasJson.length > 0) {
@@ -370,7 +370,6 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                     (ngModelChange)="cambiarTurnoFormModoJornada.emit($event)"
                   >
                     <option value="HORARIO">Turno con Horario (Calcula horas automáticamente)</option>
-                    <option value="GUARDIA_24H">Guardia 24 Horas (Desglose Diurnas/Nocturnas automático)</option>
                     <option value="DESCANSO">Descanso / Novedad (0 horas laboradas)</option>
                   </select>
                 </div>
@@ -411,21 +410,7 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
               <div class="auto-calc-banner">
                 <div>
                   <strong>⏱️ Total Computable: {{ calc.ordinarias }}h</strong>
-                  <span class="calc-sub">
-                    ({{ calc.horarioTexto }}
-                    @if (calc.recesoHabilitado && calc.recesoRemunerado) {
-                      • ☕ Break {{ calc.duracionBreakMin }}m pagado
-                    } @else if (calc.minutosAlmuerzo > 0) {
-                      • 🍽️ -{{ calc.minutosAlmuerzo }} min break CST
-                    }
-                    @if (calc.tandasBreakCount && calc.tandasBreakCount > 1) {
-                      • 🔄 {{ calc.tandasBreakCount }} tandas
-                    })
-                  </span>
-                </div>
-                <div class="calc-pills">
-                  <span class="calc-pill-day">☀️ Diurnas ref. ({{ franjasHoy.diurna }}): <strong>{{ calc.diurnas }}h</strong></span>
-                  <span class="calc-pill-night">🌙 Nocturnas ref. ({{ franjasHoy.nocturna }}): <strong>{{ calc.nocturnas }}h</strong></span>
+                  <span class="calc-sub">({{ calc.horarioTexto }}@if (calc.recesoHabilitado && calc.recesoRemunerado) { • ☕ Break {{ calc.duracionBreakMin }}m pagado } @else if (calc.minutosAlmuerzo > 0) { • 🍽️ -{{ calc.minutosAlmuerzo }} min break }@if (calc.tandasBreakCount && calc.tandasBreakCount > 1) { • 🔄 {{ calc.tandasBreakCount }} tandas })</span>
                 </div>
               </div>
 
@@ -568,7 +553,7 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
             <section class="turno-modal-section-card" aria-labelledby="turno-sec-break">
               <div class="turno-section-header">
                 <h4 id="turno-sec-break">🍽️ 2. Receso / Almuerzo y Tandas Escalonadas</h4>
-                <span class="turno-section-subtitle">Configuración de break intermedio (Art. 167 CST o pagado) y distribución de tandas</span>
+                <span class="turno-section-subtitle">Configuración de break intermedio (descontado o pagado) y distribución de tandas</span>
               </div>
               <div class="form-vertical">
                 @if (turnoFormModoJornada === 'HORARIO' || turnoFormModoJornada === 'GUARDIA_24H') {
@@ -591,8 +576,8 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                           class="break-mode-btn"
                           [class.active]="!turnoFormRecesoRemunerado"
                           (click)="cambiarTurnoRecesoRemunerado.emit(false)"
-                          title="Descuenta el tiempo de almuerzo/break de la jornada laborada (Art. 167 CST)">
-                          ⚖️ Descuenta de jornada (Art. 167 CST)
+                          title="Descuenta el tiempo de almuerzo/break de la jornada laborada">
+                          ⚖️ Descuenta de jornada
                         </button>
                         <button
                           type="button"
@@ -664,7 +649,7 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                                 [style.width.%]="seg.widthPct">
                               </div>
                             }
-                            @for (tick of marcasHorariasTimeline; track tick.label) {
+                            @for (tick of marcasHorariasTimeline; track $index) {
                               <div class="break-grid-line" [style.left.%]="tick.leftPct"></div>
                             }
                           </div>
@@ -727,8 +712,11 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                             }
                           </div>
 
-                          <div class="break-timeline-ticks" aria-hidden="true">
-                            @for (tick of marcasHorariasTimeline; track tick.label) {
+                          <div
+                            class="break-timeline-ticks"
+                            [class.is-dense]="duracionTurnoTimelineMin > 840"
+                            aria-hidden="true">
+                            @for (tick of marcasHorariasTimeline; track $index) {
                               <span class="break-tick" [style.left.%]="tick.leftPct">{{ tick.label }}</span>
                             }
                           </div>
@@ -990,19 +978,24 @@ export class ConfiguracionCatalogoTurnosComponent implements OnChanges, OnDestro
   get marcasHorariasTimeline(): Array<{ label: string; leftPct: number }> {
     const s = this.inicioTurnoTimelineAbsMin;
     const dur = Math.max(30, this.duracionTurnoTimelineMin);
-    const stepMin = dur <= 360 ? 60 : dur <= 720 ? 120 : 240;
+    const stepMin = 60;
+    const compacto = dur > 840;
+    const formatearTick = (absMin: number): string => {
+      const hh = String(Math.floor(absMin / 60)).padStart(2, '0');
+      const mmNum = absMin % 60;
+      if (compacto && mmNum === 0) return hh;
+      return `${hh}:${String(mmNum).padStart(2, '0')}`;
+    };
+
     const ticks: Array<{ label: string; leftPct: number }> = [];
     for (let rel = 0; rel <= dur; rel += stepMin) {
+      if (rel < dur && dur - rel < 25) continue;
       const absMin = ((s + rel) % MINUTOS_DIA + MINUTOS_DIA) % MINUTOS_DIA;
-      const hh = String(Math.floor(absMin / 60)).padStart(2, '0');
-      const mm = String(absMin % 60).padStart(2, '0');
-      ticks.push({ label: `${hh}:${mm}`, leftPct: (rel / dur) * 100 });
+      ticks.push({ label: formatearTick(absMin), leftPct: (rel / dur) * 100 });
     }
     if (dur % stepMin !== 0) {
       const absFin = ((s + dur) % MINUTOS_DIA + MINUTOS_DIA) % MINUTOS_DIA;
-      const hh = String(Math.floor(absFin / 60)).padStart(2, '0');
-      const mm = String(absFin % 60).padStart(2, '0');
-      ticks.push({ label: `${hh}:${mm}`, leftPct: 100 });
+      ticks.push({ label: formatearTick(absFin), leftPct: 100 });
     }
     return ticks;
   }

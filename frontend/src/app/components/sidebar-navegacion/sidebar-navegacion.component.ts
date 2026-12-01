@@ -46,9 +46,6 @@ export type VistaApp =
 
         <nav class="side-menu" aria-label="Menú principal">
           @if (!esColaborador) {
-            @if (!sidebarContraido) {
-              <div class="side-section-label">OPERACIÓN</div>
-            }
             <button
               type="button"
               class="side-item"
@@ -383,7 +380,6 @@ export type VistaApp =
           </button>
 
           @if (!esColaborador) {
-            <div class="mobile-menu-section-title">OPERACIÓN</div>
             <button
               type="button"
               class="mobile-menu-item"

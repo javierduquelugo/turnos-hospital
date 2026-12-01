@@ -1057,6 +1057,11 @@
   pointer-events: none;
 }
 
+.break-timeline-ticks.is-dense {
+  font-size: 9px;
+  letter-spacing: -0.3px;
+}
+
 .break-tandas-readout {
   display: flex;
   flex-wrap: wrap;

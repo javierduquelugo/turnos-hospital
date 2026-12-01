@@ -122,4 +122,29 @@ describe('ConfiguracionCatalogoTurnosComponent (Timeline Interactiva de Breaks)'
     const customSwatch = fixture.nativeElement.querySelector('.custom-swatch');
     expect(customSwatch).not.toBeNull();
   });
+
+  it('muestra todas las horas una a una en la línea de tiempo del receso', () => {
+    component.turnoFormHoraInicio = '07:00';
+    component.turnoFormHoraFin = '16:00';
+    component.turnoFormModoJornada = 'HORARIO';
+    expect(component.marcasHorariasTimeline.map((t) => t.label)).toEqual([
+      '07:00',
+      '08:00',
+      '09:00',
+      '10:00',
+      '11:00',
+      '12:00',
+      '13:00',
+      '14:00',
+      '15:00',
+      '16:00',
+    ]);
+
+    component.turnoFormModoJornada = 'GUARDIA_24H';
+    const marcas24 = component.marcasHorariasTimeline;
+    expect(marcas24.length).toBe(25);
+    expect(marcas24[0].label).toBe('07');
+    expect(marcas24[1].label).toBe('08');
+    expect(marcas24[24].label).toBe('07');
+  });
 });

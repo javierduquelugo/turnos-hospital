@@ -264,7 +264,7 @@ export class CuadranteStore {
       return (
         habilitadosSrv.has(codUp) ||
         codigosBaseDescanso.has(codUp) ||
-        Boolean(t.horasOrdinarias === 0 && (t.prorrateaMetaContrato || t.descuentaBancoHoras || t.esSistemaObligatorio))
+        Boolean(t.esSistemaObligatorio)
       );
     });
   });

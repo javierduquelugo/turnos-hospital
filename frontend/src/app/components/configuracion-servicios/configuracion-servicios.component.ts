@@ -13,7 +13,7 @@ import {
   TipoTurnoConfig,
 } from '../../models';
 import { FestivosColombiaHelper } from '../../festivos-colombia.helper';
-import { esCodigoExoneracionContrato, hoyColombiaIso, r2 } from '../../shared/liquidacion-horas';
+import { hoyColombiaIso, r2 } from '../../shared/liquidacion-horas';
 import { coincideBusquedaCampos, dividirTerminosBusqueda } from '../../utils/busqueda-texto';
 
 export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
@@ -166,10 +166,12 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
                           [style.border-color]="item.borderHex"
                           [title]="item.tooltip">
                           <strong>{{ item.codigo }}</strong>
-                          <span class="tmu-sep">·</span>
-                          <span class="tmu-val">{{ item.metaBase }}</span>
-                          @if (srv.modalidadDias === 'TODOS_GUARDIA_FDS' && item.metaDomFest !== item.metaBase) {
-                            <small class="tmu-df">(DF:{{ item.metaDomFest }})</small>
+                          @if (item.tieneMeta) {
+                            <span class="tmu-sep">·</span>
+                            <span class="tmu-val">{{ item.metaBase }}</span>
+                            @if (srv.modalidadDias === 'TODOS_GUARDIA_FDS' && item.metaDomFest !== item.metaBase) {
+                              <small class="tmu-df">(DF:{{ item.metaDomFest }})</small>
+                            }
                           }
                         </span>
                       }
@@ -1187,15 +1189,16 @@ export class ConfiguracionServiciosComponent implements OnChanges {
   }
 
   /**
-   * Lista depurada de turnos operativos y de disponibilidad (excluye descansos L/S/COMP y novedades VAC/INC/LIC/FAM).
+   * Lista depurada de turnos seleccionables por servicio (incluye turnos operativos,
+   * disponibilidad DISP y turnos especiales/descansos personalizados como LE;
+   * excluye descansos universales L/S/COMP y novedades de ley VAC/INC/LIC/FAM).
    */
   get turnosOperativosDisponiblesEnForm(): TipoTurnoConfig[] {
     const codigosDescansoUniversal = new Set(['L', 'S', 'COMP', 'VAC', 'INC', 'LIC', 'FAM']);
     return (this.listaTurnosCatalogo || []).filter((t) => {
       const cod = (t.codigo || '').toUpperCase();
       if (codigosDescansoUniversal.has(cod)) return false;
-      if (t.esAusencia || esCodigoExoneracionContrato(cod)) return false;
-      if (t.horasOrdinarias <= 0 && cod !== 'DISP') return false;
+      if (t.esSistemaObligatorio || t.esAusencia) return false;
       return t.activo !== false || this.esTurnoHabilitadoEnServicioForm(cod);
     });
   }
@@ -1540,6 +1543,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
     bgHex: string;
     textHex: string;
     borderHex: string;
+    tieneMeta: boolean;
     metaBase: number;
     metaDomFest: number;
     tooltip: string;
@@ -1554,6 +1558,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
       bgHex: string;
       textHex: string;
       borderHex: string;
+      tieneMeta: boolean;
       metaBase: number;
       metaDomFest: number;
       tooltip: string;
@@ -1561,16 +1566,21 @@ export class ConfiguracionServiciosComponent implements OnChanges {
 
     for (const t of turnosOp) {
       const cod = t.codigo.toUpperCase();
+      const tieneMeta = (t.horasOrdinarias || 0) > 0;
       const metaObj = metasMap.get(cod);
       const esNoche = Boolean(t.esNocturnoPesado || (t.horasNocturnas || 0) >= 6);
       const fallbackBase = esNoche ? (srv.reqNoche ?? 1) : (srv.reqDia ?? 1);
       const fallbackDom = esNoche ? (srv.reqNocheDomFest ?? fallbackBase) : (srv.reqDiaDomFest ?? fallbackBase);
-      const metaBase = metaObj
-        ? Math.max(0, Number(metaObj.esperadoBase ?? metaObj.minimoBase ?? 0))
-        : fallbackBase;
-      const metaDomFest = metaObj
-        ? Math.max(0, Number(metaObj.esperadoDomFest ?? metaObj.minimoDomFest ?? 0))
-        : fallbackDom;
+      const metaBase = tieneMeta
+        ? metaObj
+          ? Math.max(0, Number(metaObj.esperadoBase ?? metaObj.minimoBase ?? 0))
+          : fallbackBase
+        : 0;
+      const metaDomFest = tieneMeta
+        ? metaObj
+          ? Math.max(0, Number(metaObj.esperadoDomFest ?? metaObj.minimoDomFest ?? 0))
+          : fallbackDom
+        : 0;
       const dfTxt =
         srv.modalidadDias === 'TODOS_GUARDIA_FDS' ? ` | Dom/Fest: ${metaDomFest}` : '';
       resultado.push({
@@ -1579,22 +1589,33 @@ export class ConfiguracionServiciosComponent implements OnChanges {
         bgHex: t.bgHex || '#E0F2FE',
         textHex: t.textHex || '#0369A1',
         borderHex: t.borderHex || '#7DD3FC',
+        tieneMeta,
         metaBase,
         metaDomFest,
-        tooltip: `${cod} — ${t.nombre} (${t.horario}) • Meta requerida: ${metaBase}${dfTxt}`,
+        tooltip: tieneMeta
+          ? `${cod} — ${t.nombre} (${t.horario}) • Meta requerida: ${metaBase}${dfTxt}`
+          : `${cod} — ${t.nombre} (${t.horario})`,
       });
     }
     return resultado;
   }
 
   obtenerTurnosOperativosServicio(srv: ServicioHospitalario): TipoTurnoConfig[] {
+    const codigosDescansoUniversal = new Set(['L', 'S', 'COMP', 'VAC', 'INC', 'LIC', 'FAM']);
     const codigos =
       srv.turnosHabilitados && srv.turnosHabilitados.length > 0
         ? srv.turnosHabilitados
         : ['M8', 'T8', 'N8', 'D12', 'G24'];
     return codigos
       .map((c) => this.catalogoTurnosMap[c.toUpperCase()])
-      .filter((t): t is TipoTurnoConfig => Boolean(t && t.horasOrdinarias > 0 && !t.esAusencia));
+      .filter((t): t is TipoTurnoConfig =>
+        Boolean(
+          t &&
+            !t.esAusencia &&
+            !t.esSistemaObligatorio &&
+            !codigosDescansoUniversal.has(t.codigo.toUpperCase())
+        )
+      );
   }
 
   esCoordinadorDeServicio(srv: ServicioHospitalario, empleadoId: string): boolean {
