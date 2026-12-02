@@ -1297,9 +1297,9 @@ tfoot td.col-sticky-emp[colspan] {
 }
 
 .col-day {
-  min-width: 31px;
-  max-width: 31px;
-  width: 31px;
+  min-width: 35px;
+  max-width: 35px;
+  width: 35px;
   padding: 2px 0 !important;
 }
 
@@ -1833,7 +1833,7 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 
 /* PASTILLA INTERNA PARA TURNO APLICADO */
 .cell-inner.has-shift {
-  width: calc(100% - 5px);
+  width: calc(100% - 4px);
   height: 23px;
   margin: 0 auto;
   border-radius: 5px;
@@ -1936,7 +1936,7 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
 
 .cell-inner.cell-mirror-other-service {
   border-radius: 5px;
-  width: calc(100% - 5px);
+  width: calc(100% - 4px);
   height: 23px;
   margin: 0 auto;
   cursor: not-allowed !important;
@@ -1972,7 +1972,7 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
   border-radius: 3px;
   padding: 0.5px 2.5px;
   letter-spacing: -0.2px;
-  max-width: 29px;
+  max-width: 33px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

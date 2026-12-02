@@ -339,4 +339,209 @@ describe('PermutasAuditoriaStore', () => {
       true
     );
   });
+
+  it('aplica los breaks resueltos por el backend al aprobar permuta y nunca hereda el break del turno previo', () => {
+    catalogos.establecerSesionBasicaSso({
+      documento: '101',
+      empleadoId: 'emp-1',
+      nombre: 'Ana Coord',
+      categoria: 'Enfermero(a) Jefe',
+      rol: 'COORDINADOR',
+      permisos: ['TurnosCuadranteEditar'],
+      servicioBaseId: 'srv-urg',
+      servicioBaseNombre: 'Urgencias',
+      serviciosPermitidosIds: ['srv-urg'],
+    });
+
+    catalogos.aplicarCatalogoTurnosDesdeDb([
+      {
+        codigo: 'ADM',
+        nombre: 'Administrativo',
+        horaInicio: '08:00',
+        horaFin: '17:00',
+        horasOrdinarias: 8,
+        horasDiurnas: 8,
+        horasNocturnas: 0,
+        minutosAlmuerzo: 60,
+        recesoHabilitado: true,
+        recesoRemunerado: false,
+        recesoMaxSimultaneos: 1,
+        recesoTandasJson: [
+          { orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', duracionMin: 60 },
+          { orden: 2, etiqueta: 'T2', inicio: '13:00', fin: '14:00', duracionMin: 60 },
+        ],
+        colorHex: '#0ea5e9',
+        descuentaBancoHoras: false,
+        esNocturnoPesado: false,
+        esAusencia: false,
+        activo: true,
+      },
+      {
+        codigo: 'N8',
+        nombre: 'Noche 8h',
+        horaInicio: '23:00',
+        horaFin: '07:00',
+        horasOrdinarias: 8,
+        horasDiurnas: 1,
+        horasNocturnas: 7,
+        minutosAlmuerzo: 30,
+        recesoHabilitado: true,
+        recesoRemunerado: true,
+        recesoMaxSimultaneos: 1,
+        recesoTandasJson: [
+          { orden: 1, etiqueta: 'T1', inicio: '01:00', fin: '01:30', duracionMin: 30 },
+          { orden: 2, etiqueta: 'T2', inicio: '01:30', fin: '02:00', duracionMin: 30 },
+        ],
+        colorHex: '#312e81',
+        descuentaBancoHoras: false,
+        esNocturnoPesado: true,
+        esAusencia: false,
+        activo: true,
+      },
+      {
+        codigo: 'L',
+        nombre: 'Libre',
+        horaInicio: '00:00',
+        horaFin: '00:00',
+        horasOrdinarias: 0,
+        horasDiurnas: 0,
+        horasNocturnas: 0,
+        recesoHabilitado: false,
+        colorHex: '#e2e8f0',
+        descuentaBancoHoras: false,
+        esNocturnoPesado: false,
+        esAusencia: false,
+        activo: true,
+      },
+    ]);
+
+    // Caso 1: backend retorna breaks explícitos -> se aplican exactamente y se limpian cuando vienen null
+    store.listaPermutas.set([
+      makePermuta({
+        id: 'perm-brk-1',
+        diaOrigen: 5,
+        turnoOrigen: 'ADM',
+        diaDestino: 8,
+        turnoDestino: 'L',
+        estado: 'PENDIENTE_SUPERVISOR',
+      }),
+    ]);
+    cuadrante.asignacionesPorPeriodo.set({
+      '2026-11': {
+        'emp-1': {
+          5: {
+            codigo: 'ADM',
+            previsto: 'ADM',
+            servicioEjecutorId: 'srv-urg',
+            breakTandaOrden: 1,
+            breakInicio: '12:00',
+            breakFin: '13:00',
+          },
+        },
+        'emp-2': {
+          8: {
+            codigo: 'L',
+            previsto: 'L',
+            servicioEjecutorId: 'srv-urg',
+          },
+        },
+      },
+    });
+    apiSpy.aprobarPermuta.and.returnValue(
+      of({
+        cambiosAplicados: [
+          {
+            empleadoId: 'emp-1',
+            anio: 2026,
+            mes: 11,
+            dia: 5,
+            codigo: 'L',
+            breakTandaOrden: null,
+            breakInicio: null,
+            breakFin: null,
+          },
+          {
+            empleadoId: 'emp-2',
+            anio: 2026,
+            mes: 11,
+            dia: 8,
+            codigo: 'ADM',
+            breakTandaOrden: 2,
+            breakInicio: '13:00',
+            breakFin: '14:00',
+          },
+        ],
+      })
+    );
+
+    store.aprobarPermuta('perm-brk-1');
+
+    const celdaEmp1 = cuadrante.asignacionesPorPeriodo()['2026-11']['emp-1'][5];
+    const celdaEmp2 = cuadrante.asignacionesPorPeriodo()['2026-11']['emp-2'][8];
+    expect(celdaEmp1.codigo).toBe('L');
+    expect(celdaEmp1.breakTandaOrden).toBeUndefined();
+    expect(celdaEmp1.breakInicio).toBeUndefined();
+    expect(celdaEmp1.breakFin).toBeUndefined();
+    expect(celdaEmp2.codigo).toBe('ADM');
+    expect(celdaEmp2.breakTandaOrden).toBe(2);
+    expect(celdaEmp2.breakInicio).toBe('13:00');
+    expect(celdaEmp2.breakFin).toBe('14:00');
+
+    // Caso 2: respaldo mismo día sin metadatos de break en respuesta -> intercambia tandas de la contraparte (no hereda la propia)
+    store.listaPermutas.set([
+      makePermuta({
+        id: 'perm-brk-2',
+        diaOrigen: 10,
+        turnoOrigen: 'ADM',
+        diaDestino: 10,
+        turnoDestino: 'N8',
+        estado: 'PENDIENTE_SUPERVISOR',
+      }),
+    ]);
+    cuadrante.asignacionesPorPeriodo.set({
+      '2026-11': {
+        'emp-1': {
+          10: {
+            codigo: 'ADM',
+            previsto: 'ADM',
+            servicioEjecutorId: 'srv-urg',
+            breakTandaOrden: 1,
+            breakInicio: '12:00',
+            breakFin: '13:00',
+          },
+        },
+        'emp-2': {
+          10: {
+            codigo: 'N8',
+            previsto: 'N8',
+            servicioEjecutorId: 'srv-urg',
+            breakTandaOrden: 2,
+            breakInicio: '01:30',
+            breakFin: '02:00',
+          },
+        },
+      },
+    });
+    apiSpy.aprobarPermuta.and.returnValue(
+      of({
+        cambiosAplicados: [
+          { empleadoId: 'emp-1', anio: 2026, mes: 11, dia: 10, codigo: 'N8' },
+          { empleadoId: 'emp-2', anio: 2026, mes: 11, dia: 10, codigo: 'ADM' },
+        ],
+      })
+    );
+
+    store.aprobarPermuta('perm-brk-2');
+
+    const c1 = cuadrante.asignacionesPorPeriodo()['2026-11']['emp-1'][10];
+    const c2 = cuadrante.asignacionesPorPeriodo()['2026-11']['emp-2'][10];
+    expect(c1.codigo).toBe('N8');
+    expect(c1.breakTandaOrden).toBe(2);
+    expect(c1.breakInicio).toBe('01:30');
+    expect(c1.breakFin).toBe('02:00');
+    expect(c2.codigo).toBe('ADM');
+    expect(c2.breakTandaOrden).toBe(1);
+    expect(c2.breakInicio).toBe('12:00');
+    expect(c2.breakFin).toBe('13:00');
+  });
 });

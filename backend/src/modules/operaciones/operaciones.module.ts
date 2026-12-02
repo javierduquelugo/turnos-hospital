@@ -17,11 +17,13 @@ import {
   esCodigoExoneracionContrato,
   esDomingo,
   esFechaIsoValida,
+  generarTandasEscalonadasDefault,
   hoyColombiaIso,
   liquidarTurno,
   normalizarTandasBreak,
   parseHoraMin,
   r2,
+  seleccionarTandaBreakEquilibrada,
   sumarDiasIso,
   turnoEsLaborado,
 } from '../../shared/liquidacion-horas';
@@ -634,34 +636,123 @@ export class PermutasController {
             : Promise.resolve(null),
         ]);
 
-        const breakParaTurno = (
-          tipo: any,
-          candidato?: { breakTandaOrden?: number | null; breakInicio?: string | null; breakFin?: string | null } | null
-        ) => {
-          if (!tipo?.recesoHabilitado || Number(tipo?.horasOrdinarias || 0) <= 0) {
+        const esMismoDia = permuta.diaOrigen === permuta.diaDestino;
+
+        const resolverBreakPermuta = async (params: {
+          tipo: any;
+          fechaObjetivo: Date;
+          diaObjetivo: number;
+          excluirEmpleadoIds: string[];
+          candidatoMismoDia?: {
+            breakTandaOrden?: number | null;
+            breakInicio?: string | null;
+            breakFin?: string | null;
+          } | null;
+        }): Promise<{ breakTandaOrden: number | null; breakInicio: string | null; breakFin: string | null }> => {
+          const { tipo, fechaObjetivo, diaObjetivo, excluirEmpleadoIds, candidatoMismoDia } = params;
+          if (!tipo?.recesoHabilitado || Number(tipo?.horasOrdinarias || 0) <= 0 || tipo?.esAusencia) {
             return { breakTandaOrden: null, breakInicio: null, breakFin: null };
           }
-          if (candidato?.breakInicio && candidato?.breakFin) {
-            return {
-              breakTandaOrden: candidato.breakTandaOrden ?? 1,
-              breakInicio: candidato.breakInicio,
-              breakFin: candidato.breakFin,
-            };
+          const permite24h = Number(tipo.horasOrdinarias) >= 24;
+          const horaIni = tipo.horaInicio || '07:00';
+          const horaFin = tipo.horaFin || '15:00';
+          let tandas = normalizarTandasBreak(tipo.recesoTandasJson, horaIni, horaFin, permite24h);
+          if (tandas.length === 0) {
+            const fallbackMin = Number(tipo.minutosAlmuerzo) > 0 ? Number(tipo.minutosAlmuerzo) : 60;
+            tandas = generarTandasEscalonadasDefault(horaIni, horaFin, 1, fallbackMin, permite24h);
           }
-          const tandas = normalizarTandasBreak(
-            tipo.recesoTandasJson,
-            tipo.horaInicio || '07:00',
-            tipo.horaFin || '15:00',
-            Number(tipo.horasOrdinarias) >= 24
-          );
-          if (tandas.length > 0) {
-            return { breakTandaOrden: tandas[0].orden, breakInicio: tandas[0].inicio, breakFin: tandas[0].fin };
+          if (tandas.length === 0) {
+            return { breakTandaOrden: null, breakInicio: null, breakFin: null };
           }
-          return { breakTandaOrden: null, breakInicio: null, breakFin: null };
+
+          // Permuta el mismo día: intercambiar la tanda vigente que tenía la contraparte en ese turno
+          // preserva intacto el balance de breaks del servicio ese día.
+          if (esMismoDia && candidatoMismoDia) {
+            const tandaPorOrden =
+              candidatoMismoDia.breakTandaOrden != null
+                ? tandas.find((t) => t.orden === Number(candidatoMismoDia.breakTandaOrden))
+                : undefined;
+            const tandaPorHorario =
+              !tandaPorOrden && candidatoMismoDia.breakInicio && candidatoMismoDia.breakFin
+                ? tandas.find(
+                    (t) =>
+                      t.inicio === candidatoMismoDia.breakInicio &&
+                      t.fin === candidatoMismoDia.breakFin
+                  )
+                : undefined;
+            const tandaIntercambiada = tandaPorOrden || tandaPorHorario;
+            if (tandaIntercambiada) {
+              return {
+                breakTandaOrden: tandaIntercambiada.orden,
+                breakInicio: tandaIntercambiada.inicio,
+                breakFin: tandaIntercambiada.fin,
+              };
+            }
+          }
+
+          // Permuta en días distintos (o sin tanda previa vigente): reequilibrar contra los compañeros
+          // que ya tienen ese mismo turno en el servicio ese día objetivo.
+          const conteos = new Map<number, number>();
+          if (typeof tx.asignacionTurno?.findMany === 'function') {
+            const excluidos = new Set(excluirEmpleadoIds);
+            const existentes = await tx.asignacionTurno.findMany({
+              where: {
+                servicioEjecutorId: permuta.servicioId,
+                fecha: fechaObjetivo,
+                tipoTurnoId: tipo.id,
+                empleadoId: { notIn: excluirEmpleadoIds },
+              },
+              select: {
+                empleadoId: true,
+                tipoTurnoId: true,
+                breakTandaOrden: true,
+                breakInicio: true,
+                breakFin: true,
+              },
+            });
+            if (Array.isArray(existentes)) {
+              for (const row of existentes) {
+                if (!row || (row.empleadoId && excluidos.has(row.empleadoId))) continue;
+                if (row.tipoTurnoId && row.tipoTurnoId !== tipo.id) continue;
+                const ord =
+                  row.breakTandaOrden != null && Number(row.breakTandaOrden) > 0
+                    ? Number(row.breakTandaOrden)
+                    : row.breakInicio && row.breakFin
+                      ? tandas.find((t) => t.inicio === row.breakInicio && t.fin === row.breakFin)?.orden ?? null
+                      : null;
+                if (ord != null) {
+                  conteos.set(ord, (conteos.get(ord) || 0) + 1);
+                }
+              }
+            }
+          }
+
+          const elegida = seleccionarTandaBreakEquilibrada(tandas, conteos, Math.max(0, diaObjetivo - 1));
+          return elegida
+            ? { breakTandaOrden: elegida.orden, breakInicio: elegida.inicio, breakFin: elegida.fin }
+            : { breakTandaOrden: null, breakInicio: null, breakFin: null };
         };
 
-        const breakSol = breakParaTurno(tipoObjSol, prevAsigRec);
-        const breakRec = breakParaTurno(tipoObjRec, prevAsigSol);
+        const [breakSol, breakRec] = await Promise.all([
+          resolverBreakPermuta({
+            tipo: tipoObjSol,
+            fechaObjetivo: fechaOrigen,
+            diaObjetivo: permuta.diaOrigen,
+            excluirEmpleadoIds: esMismoDia
+              ? [permuta.solicitanteId, permuta.receptorId]
+              : [permuta.solicitanteId],
+            candidatoMismoDia: prevAsigRec,
+          }),
+          resolverBreakPermuta({
+            tipo: tipoObjRec,
+            fechaObjetivo: fechaDestino,
+            diaObjetivo: permuta.diaDestino,
+            excluirEmpleadoIds: esMismoDia
+              ? [permuta.receptorId, permuta.solicitanteId]
+              : [permuta.receptorId],
+            candidatoMismoDia: prevAsigSol,
+          }),
+        ]);
 
         const reglasSol = this.liquidacionService.resolverReglasEmpleado?.(permuta.solicitante as any);
         const reglasRec = this.liquidacionService.resolverReglasEmpleado?.(permuta.receptor as any);
@@ -809,7 +900,7 @@ export class PermutasController {
         }
 
         const permutaFinal = await tx.solicitudPermuta.findUnique({ where: { id } });
-        return { permutaFinal, permuta, anio, mes };
+        return { permutaFinal, permuta, anio, mes, breakSol, breakRec };
       },
       { timeout: 20000 }
     );
@@ -823,6 +914,9 @@ export class PermutasController {
           mes: resultado.mes,
           dia: resultado.permuta.diaOrigen,
           codigo: resultado.permuta.turnoDestino,
+          breakTandaOrden: resultado.breakSol.breakTandaOrden,
+          breakInicio: resultado.breakSol.breakInicio,
+          breakFin: resultado.breakSol.breakFin,
         },
         {
           empleadoId: resultado.permuta.receptorId,
@@ -830,6 +924,9 @@ export class PermutasController {
           mes: resultado.mes,
           dia: resultado.permuta.diaDestino,
           codigo: resultado.permuta.turnoOrigen,
+          breakTandaOrden: resultado.breakRec.breakTandaOrden,
+          breakInicio: resultado.breakRec.breakInicio,
+          breakFin: resultado.breakRec.breakFin,
         },
       ],
     };

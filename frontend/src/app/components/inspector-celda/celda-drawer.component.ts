@@ -165,7 +165,7 @@ import { CuadranteStore, ResumenTandasBreakDia } from '../../stores/cuadrante.st
                   <div class="shift-hours-range">
                     {{ cfgActual?.horario || 'Libre / sin asignación operativa' }}
                     @if (infoBreakActual; as brk) {
-                      · Break {{ brk.etiqueta }} ({{ brk.inicio }}–{{ brk.fin }}) · {{ brk.remunerado ? 'Pagado' : 'Art. 167 CST' }}
+                      · Break {{ brk.etiqueta }} ({{ brk.inicio }}–{{ brk.fin }}) · {{ brk.remunerado ? 'Pagado' : 'Descontado' }}
                     } @else if (cfgActual?.minutosAlmuerzo) {
                       · -{{ cfgActual?.minutosAlmuerzo }}m almuerzo
                     }
@@ -217,7 +217,7 @@ import { CuadranteStore, ResumenTandasBreakDia } from '../../stores/cuadrante.st
                 <div class="drawer-break-head">
                   <span class="drawer-break-title">🍽️ Break / Almuerzo asignado</span>
                   <span class="drawer-break-mode-badge" [class.is-paid]="brk.remunerado">
-                    {{ brk.remunerado ? '☕ Pagado (0h desc.)' : '⏱️ No computable Art. 167 CST' }}
+                    {{ brk.remunerado ? '☕ Pagado (0h desc.)' : '⏱️ No computable (descontado)' }}
                   </span>
                 </div>
                 <div class="drawer-break-current font-mono">

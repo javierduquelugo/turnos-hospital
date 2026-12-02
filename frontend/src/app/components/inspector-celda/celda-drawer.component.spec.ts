@@ -122,7 +122,8 @@ describe('CeldaDrawerComponent (Gestión de Break en Inspector F2)', () => {
     const breakCard = el.querySelector('.drawer-break-card') as HTMLElement | null;
     expect(breakCard).not.toBeNull();
     expect(breakCard!.classList.contains('has-overlap')).toBeTrue();
-    expect(breakCard!.textContent).toContain('Art. 167 CST');
+    expect(breakCard!.textContent).toContain('No computable');
+    expect(breakCard!.textContent).not.toContain('CST');
     expect(breakCard!.textContent).toContain('12:00 – 13:00');
 
     const pills = breakCard!.querySelectorAll('.drawer-tanda-btn');

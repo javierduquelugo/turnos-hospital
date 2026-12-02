@@ -9,11 +9,13 @@ import {
   SolicitudTiempoAdicionalItem,
 } from '../models';
 import { TurnosApiService } from '../turnos-api.service';
+import { obtenerTandasBreakDeTurno } from '../calculo-turnos.helper';
 import {
   calcularDescansoEntreTurnosMin,
   DESCANSO_MINIMO_ENTRE_TURNOS_MIN,
   esCodigoExoneracionContrato,
   r2,
+  seleccionarTandaBreakEquilibrada,
 } from '../shared/liquidacion-horas';
 import { CatalogosSsoStore } from './catalogos-sso.store';
 import { CuadranteStore } from './cuadrante.store';
@@ -451,12 +453,28 @@ export class PermutasAuditoriaStore {
 
     this.api.aprobarPermuta(idPermuta).subscribe({
       next: (res: {
-        cambiosAplicados?: { empleadoId: string; anio: number; mes: number; dia: number; codigo: string }[];
+        cambiosAplicados?: {
+          empleadoId: string;
+          anio: number;
+          mes: number;
+          dia: number;
+          codigo: string;
+          breakTandaOrden?: number | null;
+          breakInicio?: string | null;
+          breakFin?: string | null;
+        }[];
       }) => {
         const cambios = res?.cambiosAplicados || [];
         if (cambios.length > 0) {
           this.cuadrante.asignacionesPorPeriodo.update((todo) => {
             const copia = { ...todo };
+            const esMismoDia = perm.diaOrigen === perm.diaDestino;
+            const snapshotsPrevios = new Map<string, CeldaAsignacion | undefined>();
+            for (const c of cambios) {
+              const key = `${c.anio}-${c.mes}`;
+              snapshotsPrevios.set(`${key}|${c.empleadoId}|${c.dia}`, todo[key]?.[c.empleadoId]?.[c.dia]);
+            }
+
             for (const c of cambios) {
               const key = `${c.anio}-${c.mes}`;
               const mapaPeriodo = { ...(copia[key] || {}) };
@@ -470,18 +488,95 @@ export class PermutasAuditoriaStore {
                 breakFin: _oldFin,
                 ...restoAnt
               } = anterior || ({} as CeldaAsignacion);
+
+              let breakSlot: Partial<Pick<CeldaAsignacion, 'breakTandaOrden' | 'breakInicio' | 'breakFin'>> = {};
+              const traeBreakBackend =
+                c.breakTandaOrden !== undefined ||
+                c.breakInicio !== undefined ||
+                c.breakFin !== undefined;
+
+              if (traeBreakBackend) {
+                if (c.breakInicio && c.breakFin) {
+                  breakSlot = {
+                    breakTandaOrden: c.breakTandaOrden ?? 1,
+                    breakInicio: c.breakInicio,
+                    breakFin: c.breakFin,
+                  };
+                }
+              } else if (conservaBreak) {
+                const tandas = obtenerTandasBreakDeTurno(cfgNuevo);
+                if (tandas.length > 0) {
+                  let elegida: (typeof tandas)[number] | null = null;
+                  if (esMismoDia) {
+                    const contraparteId =
+                      c.empleadoId === perm.solicitanteId ? perm.receptorId : perm.solicitanteId;
+                    const prevContra = snapshotsPrevios.get(`${key}|${contraparteId}|${c.dia}`);
+                    if (prevContra) {
+                      elegida =
+                        (prevContra.breakTandaOrden != null
+                          ? tandas.find((t) => t.orden === prevContra.breakTandaOrden)
+                          : undefined) ||
+                        (prevContra.breakInicio && prevContra.breakFin
+                          ? tandas.find(
+                              (t) =>
+                                t.inicio === prevContra.breakInicio &&
+                                t.fin === prevContra.breakFin
+                            )
+                          : undefined) ||
+                        null;
+                    }
+                  }
+                  if (!elegida) {
+                    const conteos = new Map<number, number>();
+                    const periodoActual = copia[key] || {};
+                    for (const [empId, filaEmp] of Object.entries(periodoActual)) {
+                      if (empId === c.empleadoId) continue;
+                      if (
+                        esMismoDia &&
+                        (empId === perm.solicitanteId || empId === perm.receptorId)
+                      ) {
+                        continue;
+                      }
+                      const celdaEmp = filaEmp?.[c.dia];
+                      if (!celdaEmp || celdaEmp.codigo !== c.codigo) continue;
+                      const srvCelda = celdaEmp.servicioEjecutorId || perm.servicioId;
+                      if (srvCelda !== perm.servicioId) continue;
+                      const ord =
+                        celdaEmp.breakTandaOrden != null && celdaEmp.breakTandaOrden > 0
+                          ? celdaEmp.breakTandaOrden
+                          : celdaEmp.breakInicio && celdaEmp.breakFin
+                            ? tandas.find(
+                                (t) =>
+                                  t.inicio === celdaEmp.breakInicio &&
+                                  t.fin === celdaEmp.breakFin
+                              )?.orden ?? null
+                            : null;
+                      if (ord != null) {
+                        conteos.set(ord, (conteos.get(ord) || 0) + 1);
+                      }
+                    }
+                    elegida = seleccionarTandaBreakEquilibrada(
+                      tandas,
+                      conteos,
+                      Math.max(0, c.dia - 1)
+                    );
+                  }
+                  if (elegida) {
+                    breakSlot = {
+                      breakTandaOrden: elegida.orden,
+                      breakInicio: elegida.inicio,
+                      breakFin: elegida.fin,
+                    };
+                  }
+                }
+              }
+
               fila[c.dia] = {
                 ...restoAnt,
                 codigo: c.codigo as CodigoTurno,
                 previsto: anterior?.previsto ?? anterior?.codigo ?? '',
                 servicioEjecutorId: perm.servicioId,
-                ...(conservaBreak && anterior?.breakInicio && anterior?.breakFin
-                  ? {
-                      breakTandaOrden: anterior.breakTandaOrden,
-                      breakInicio: anterior.breakInicio,
-                      breakFin: anterior.breakFin,
-                    }
-                  : {}),
+                ...breakSlot,
               };
               mapaPeriodo[c.empleadoId] = fila;
               copia[key] = mapaPeriodo;

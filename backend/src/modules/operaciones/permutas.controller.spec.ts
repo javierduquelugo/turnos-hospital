@@ -650,4 +650,216 @@ describe('PermutasController (Máquina de estados + Concurrencia) & CalendarioIc
     expect(listaDet[0].esDetalleLote).toBe(true);
     expect(listaDet[0].faseCuadrante).toBe('BORRADOR');
   });
+
+  it('intercambia tandas vigentes en permuta del mismo día y reequilibra por ocupación en días distintos', async () => {
+    const tipoAdmBreak = {
+      id: 'tt-adm',
+      codigo: 'ADM',
+      nombre: 'Administrativo 8h',
+      horaInicio: '08:00',
+      horaFin: '17:00',
+      horasOrdinarias: 8,
+      horasDiurnas: 8,
+      horasNocturnas: 0,
+      minutosAlmuerzo: 60,
+      recesoHabilitado: true,
+      recesoRemunerado: false,
+      recesoMaxSimultaneos: 1,
+      recesoTandasJson: [
+        { orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', duracionMin: 60 },
+        { orden: 2, etiqueta: 'T2', inicio: '13:00', fin: '14:00', duracionMin: 60 },
+      ],
+      descuentaBancoHoras: false,
+      esNocturnoPesado: false,
+      esAusencia: false,
+    };
+    const tipoN8Break = {
+      id: 'tt-n8-brk',
+      codigo: 'N8B',
+      nombre: 'Noche 8h con Receso',
+      horaInicio: '23:00',
+      horaFin: '07:00',
+      horasOrdinarias: 8,
+      horasDiurnas: 1,
+      horasNocturnas: 7,
+      minutosAlmuerzo: 30,
+      recesoHabilitado: true,
+      recesoRemunerado: true,
+      recesoMaxSimultaneos: 1,
+      recesoTandasJson: [
+        { orden: 1, etiqueta: 'T1', inicio: '01:00', fin: '01:30', duracionMin: 30 },
+        { orden: 2, etiqueta: 'T2', inicio: '01:30', fin: '02:00', duracionMin: 30 },
+      ],
+      descuentaBancoHoras: false,
+      esNocturnoPesado: false,
+      esAusencia: false,
+    };
+    const tiposConBreak = [...tiposTurno, tipoAdmBreak, tipoN8Break];
+
+    prismaMock.tipoTurno.findMany.mockImplementation(async () => tiposConBreak);
+    prismaMock.tipoTurno.findUnique.mockImplementation(async ({ where }: any) =>
+      tiposConBreak.find((t) => t.codigo === where.codigo) || null
+    );
+
+    // --- Caso 1: Mismo día (día 10): emp-1 ADM(T1 12:00-13:00) ⇄ emp-2 N8B(T2 01:30-02:00) ---
+    snapshotOri = 'ADM';
+    snapshotDes = 'N8B';
+    prismaMock.asignacionTurno.findUnique.mockImplementation(async ({ where }: any) => {
+      const eid = where?.empleadoId_fecha?.empleadoId;
+      if (eid === emp1.id) {
+        return {
+          id: 'asig-emp1-d10',
+          empleadoId: emp1.id,
+          servicioEjecutorId: 'srv-urg',
+          fijada: false,
+          codigoPrevisto: 'ADM',
+          breakTandaOrden: 1,
+          breakInicio: '12:00',
+          breakFin: '13:00',
+          cuadrante: { estado: 'PUBLICADO' },
+          tipoTurno: tipoAdmBreak,
+        };
+      }
+      return {
+        id: 'asig-emp2-d10',
+        empleadoId: emp2.id,
+        servicioEjecutorId: 'srv-urg',
+        fijada: false,
+        codigoPrevisto: 'N8B',
+        breakTandaOrden: 2,
+        breakInicio: '01:30',
+        breakFin: '02:00',
+        cuadrante: { estado: 'PUBLICADO' },
+        tipoTurno: tipoN8Break,
+      };
+    });
+
+    const pMismoDia = await request(app.getHttpServer())
+      .post('/api/v1/permutas')
+      .send({
+        solicitanteId: 'emp-1',
+        receptorId: 'emp-2',
+        servicioId: 'srv-urg',
+        anio: 2026,
+        mes: 11,
+        diaOrigen: 10,
+        turnoOrigen: 'ADM',
+        diaDestino: 10,
+        turnoDestino: 'N8B',
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/permutas/${pMismoDia.body.id}/aceptar-par`)
+      .expect(200);
+    const aprMismoDia = await request(app.getHttpServer())
+      .patch(`/api/v1/permutas/${pMismoDia.body.id}/aprobar`)
+      .expect(200);
+
+    expect(aprMismoDia.body.cambiosAplicados).toEqual([
+      expect.objectContaining({
+        empleadoId: 'emp-1',
+        dia: 10,
+        codigo: 'N8B',
+        breakTandaOrden: 2,
+        breakInicio: '01:30',
+        breakFin: '02:00',
+      }),
+      expect.objectContaining({
+        empleadoId: 'emp-2',
+        dia: 10,
+        codigo: 'ADM',
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+      }),
+    ]);
+
+    // --- Caso 2: Días distintos (día 20 M8 sin break ⇄ día 22 ADM con T1), con compañero en día 20 ya en ADM T1 ---
+    prismaMock.asignacionTurno.findUnique.mockImplementation(async ({ where }: any) => {
+      const eid = where?.empleadoId_fecha?.empleadoId;
+      if (eid === emp1.id) {
+        return {
+          id: 'asig-emp1-d20',
+          empleadoId: emp1.id,
+          servicioEjecutorId: 'srv-urg',
+          fijada: false,
+          codigoPrevisto: 'M8',
+          breakTandaOrden: null,
+          breakInicio: null,
+          breakFin: null,
+          cuadrante: { estado: 'PUBLICADO' },
+          tipoTurno: tiposTurno.find((t) => t.codigo === 'M8'),
+        };
+      }
+      return {
+        id: 'asig-emp2-d22',
+        empleadoId: emp2.id,
+        servicioEjecutorId: 'srv-urg',
+        fijada: false,
+        codigoPrevisto: 'ADM',
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+        cuadrante: { estado: 'PUBLICADO' },
+        tipoTurno: tipoAdmBreak,
+      };
+    });
+    prismaMock.asignacionTurno.findMany.mockImplementation(async ({ where }: any) => {
+      // Consulta de ocupación de breaks del día 20 para ADM
+      if (where?.tipoTurnoId === 'tt-adm') {
+        return [
+          {
+            empleadoId: 'emp-otro',
+            tipoTurnoId: 'tt-adm',
+            breakTandaOrden: 1,
+            breakInicio: '12:00',
+            breakFin: '13:00',
+          },
+        ];
+      }
+      return [];
+    });
+
+    const pDistintosDias = await request(app.getHttpServer())
+      .post('/api/v1/permutas')
+      .send({
+        solicitanteId: 'emp-1',
+        receptorId: 'emp-2',
+        servicioId: 'srv-urg',
+        anio: 2026,
+        mes: 11,
+        diaOrigen: 20,
+        turnoOrigen: 'M8',
+        diaDestino: 22,
+        turnoDestino: 'ADM',
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/permutas/${pDistintosDias.body.id}/aceptar-par`)
+      .expect(200);
+    const aprDistintosDias = await request(app.getHttpServer())
+      .patch(`/api/v1/permutas/${pDistintosDias.body.id}/aprobar`)
+      .expect(200);
+
+    // emp-1 recibe ADM el día 20 -> debe elegir T2 (13:00-14:00) porque T1 está ocupada por emp-otro
+    // emp-2 recibe M8 (sin recesoHabilitado) el día 22 -> debe quedar sin break (null)
+    expect(aprDistintosDias.body.cambiosAplicados).toEqual([
+      expect.objectContaining({
+        empleadoId: 'emp-1',
+        dia: 20,
+        codigo: 'ADM',
+        breakTandaOrden: 2,
+        breakInicio: '13:00',
+        breakFin: '14:00',
+      }),
+      expect.objectContaining({
+        empleadoId: 'emp-2',
+        dia: 22,
+        codigo: 'M8',
+        breakTandaOrden: null,
+        breakInicio: null,
+        breakFin: null,
+      }),
+    ]);
+  });
 });

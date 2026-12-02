@@ -18,7 +18,9 @@ import {
   ServicioHospitalario,
   TipoTurnoConfig,
 } from '../../models';
+import { obtenerTandasBreakDeTurno } from '../../calculo-turnos.helper';
 import { esCodigoExoneracionContrato } from '../../shared/liquidacion-horas';
+import { ResumenTandasBreakDia } from '../../stores/cuadrante.store';
 
 @Component({
   selector: 'app-celda-menu-contextual',
@@ -65,6 +67,14 @@ import { esCodigoExoneracionContrato } from '../../shared/liquidacion-horas';
             @if (celda?.nota) {
               <span class="cm-tag tag-note" [title]="celda?.nota || ''">💬 Nota</span>
             }
+            @if (infoBreakActual; as brk) {
+              <span
+                class="cm-tag tag-break"
+                [class.is-overlap]="brk.enAlerta"
+                [title]="'Break ' + brk.etiqueta + ' (' + brk.inicio + '–' + brk.fin + ') · ' + (brk.remunerado ? 'Pagado' : 'Descontado')">
+                🍽️ {{ brk.etiqueta }} {{ brk.inicio }}–{{ brk.fin }}
+              </span>
+            }
           </div>
         </div>
 
@@ -94,6 +104,46 @@ import { esCodigoExoneracionContrato } from '../../shared/liquidacion-horas';
               }
             </div>
           </div>
+
+          @if (mostrarSelectorTandasBreak) {
+            <div class="cm-divider"></div>
+            <div class="cm-break-section">
+              <div class="cm-break-head">
+                <span class="cm-section-label">
+                  🍽️ Tanda de break
+                </span>
+                @if (tieneAlertaBreakDia && !esCerrado) {
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="cm-balance-mini-btn"
+                    title="Redistribuir automáticamente las tandas de break del servicio en este día"
+                    (click)="onRebalancearBreaksDia()">
+                    ⚖️ Balancear
+                  </button>
+                }
+              </div>
+              <div class="cm-tandas-grid">
+                @for (t of tandasBreakMenu; track t.orden) {
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="cm-tanda-btn"
+                    [class.is-active]="t.orden === infoBreakActual?.orden"
+                    [class.is-overlap]="t.enAlerta"
+                    [disabled]="!puedeEditarTurno || t.orden === infoBreakActual?.orden"
+                    [title]="t.etiqueta + ': ' + t.inicio + '–' + t.fin + (t.conOcupacion ? ' (' + t.asignados + '/' + t.maxSimultaneos + ' simult.)' : '')"
+                    (click)="onSeleccionarTandaBreak(t.orden)">
+                    <span class="cmt-ord">{{ t.etiqueta }}</span>
+                    <span class="cmt-time font-mono">{{ t.inicio }}–{{ t.fin }}</span>
+                    @if (t.conOcupacion) {
+                      <span class="cmt-occ" [class.is-over]="t.enAlerta">{{ t.asignados }}/{{ t.maxSimultaneos }}</span>
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+          }
 
           <div class="cm-divider"></div>
 
@@ -191,11 +241,14 @@ export class CeldaMenuContextualComponent implements OnChanges {
   @Input() catalogoTurnosMap: Record<string, TipoTurnoConfig> = {};
   @Input() estadoCuadrante = 'BORRADOR';
   @Input() esColaborador = false;
+  @Input() resumenTandasBreakDia: ResumenTandasBreakDia | null = null;
 
   @Output() cerrar = new EventEmitter<void>();
   @Output() aplicarTurno = new EventEmitter<{ empId: string; dia: number; codigo: CodigoTurno }>();
   @Output() revertirAPrevisto = new EventEmitter<{ empId: string; dia: number }>();
   @Output() alternarFijacion = new EventEmitter<{ empId: string; dia: number }>();
+  @Output() cambiarBreakTanda = new EventEmitter<{ empId: string; dia: number; tandaOrden: number }>();
+  @Output() rebalancearBreaksDia = new EventEmitter<{ dia: number; codigoTurno?: string }>();
   @Output() abrirDrawer = new EventEmitter<{
     empId: string;
     dia: number;
@@ -249,8 +302,8 @@ export class CeldaMenuContextualComponent implements OnChanges {
   private aplicarPosicionInicial(state: MenuContextualCeldaState): void {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-    this.posX = Math.max(8, Math.min(state.clientX, vw - 275));
-    this.posY = Math.max(8, Math.min(state.clientY, vh - 300));
+    this.posX = Math.max(8, Math.min(state.clientX, vw - 290));
+    this.posY = Math.max(8, Math.min(state.clientY, vh - 340));
   }
 
   private ajustarDentroViewport(): void {
@@ -283,6 +336,90 @@ export class CeldaMenuContextualComponent implements OnChanges {
 
   get cfgActual(): TipoTurnoConfig | undefined {
     return this.celda?.codigo ? this.catalogoTurnosMap[this.celda.codigo] : undefined;
+  }
+
+  get infoBreakActual(): {
+    orden: number;
+    etiqueta: string;
+    inicio: string;
+    fin: string;
+    remunerado: boolean;
+    enAlerta: boolean;
+  } | null {
+    if (!this.cfgActual || !this.cfgActual.recesoHabilitado || this.esAusencia) {
+      return null;
+    }
+    const tandas = obtenerTandasBreakDeTurno(this.cfgActual);
+    if (tandas.length === 0) return null;
+    const orden = this.celda?.breakTandaOrden ?? tandas[0].orden;
+    const tMatch = tandas.find((t) => t.orden === orden) || tandas[0];
+    const resumenTanda = this.resumenTandasBreakDia?.tandas?.find((t) => t.orden === tMatch.orden);
+    return {
+      orden: tMatch.orden,
+      etiqueta: tMatch.etiqueta || `T${tMatch.orden}`,
+      inicio: this.celda?.breakInicio || tMatch.inicio,
+      fin: this.celda?.breakFin || tMatch.fin,
+      remunerado: Boolean(this.cfgActual.recesoRemunerado),
+      enAlerta: Boolean(resumenTanda?.enAlerta),
+    };
+  }
+
+  get tandasBreakMenu(): Array<{
+    orden: number;
+    etiqueta: string;
+    inicio: string;
+    fin: string;
+    asignados: number;
+    maxSimultaneos: number;
+    enAlerta: boolean;
+    conOcupacion: boolean;
+  }> {
+    if (!this.cfgActual || !this.cfgActual.recesoHabilitado || this.esAusencia) {
+      return [];
+    }
+    const cod = (this.celda?.codigo || '').trim().toUpperCase();
+    if (
+      this.resumenTandasBreakDia &&
+      this.resumenTandasBreakDia.tandas.length > 0 &&
+      (!this.resumenTandasBreakDia.codigoTurno ||
+        this.resumenTandasBreakDia.codigoTurno.trim().toUpperCase() === cod)
+    ) {
+      return this.resumenTandasBreakDia.tandas.map((t) => ({
+        orden: t.orden,
+        etiqueta: t.etiqueta || `T${t.orden}`,
+        inicio: t.inicio,
+        fin: t.fin,
+        asignados: t.asignados,
+        maxSimultaneos: t.maxSimultaneos,
+        enAlerta: t.enAlerta,
+        conOcupacion: true,
+      }));
+    }
+    const maxSim = Math.max(1, Number(this.cfgActual.recesoMaxSimultaneos) || 1);
+    return obtenerTandasBreakDeTurno(this.cfgActual).map((t) => ({
+      orden: t.orden,
+      etiqueta: t.etiqueta || `T${t.orden}`,
+      inicio: t.inicio,
+      fin: t.fin,
+      asignados: 0,
+      maxSimultaneos: maxSim,
+      enAlerta: false,
+      conOcupacion: false,
+    }));
+  }
+
+  get mostrarSelectorTandasBreak(): boolean {
+    return (
+      !this.esSoloLecturaPortal &&
+      !this.esCeldaEspejo &&
+      !this.esAusencia &&
+      Boolean(this.infoBreakActual) &&
+      this.tandasBreakMenu.length > 1
+    );
+  }
+
+  get tieneAlertaBreakDia(): boolean {
+    return Boolean(this.resumenTandasBreakDia?.tieneAlerta);
   }
 
   get esSoloLecturaPortal(): boolean {
@@ -394,6 +531,25 @@ export class CeldaMenuContextualComponent implements OnChanges {
     this.alternarFijacion.emit({
       empId: this.menuState.empId,
       dia: this.menuState.dia,
+    });
+    this.cerrar.emit();
+  }
+
+  onSeleccionarTandaBreak(tandaOrden: number): void {
+    if (!this.menuState || !this.puedeEditarTurno) return;
+    this.cambiarBreakTanda.emit({
+      empId: this.menuState.empId,
+      dia: this.menuState.dia,
+      tandaOrden,
+    });
+    this.cerrar.emit();
+  }
+
+  onRebalancearBreaksDia(): void {
+    if (!this.menuState || this.esSoloLecturaPortal || this.esCerrado) return;
+    this.rebalancearBreaksDia.emit({
+      dia: this.menuState.dia,
+      codigoTurno: this.celda?.codigo || undefined,
     });
     this.cerrar.emit();
   }

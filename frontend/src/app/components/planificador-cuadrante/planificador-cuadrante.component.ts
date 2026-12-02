@@ -957,11 +957,11 @@ import {
               <td class="col-summary">
                 <div class="equity-counts">
                   <span title="Turnos de Noche en el mes">🌙 {{ fila.conteoNoches }}</span>
-                  <span [title]="'Domingos laborados: ' + (fila.conteoDomingos ?? fila.conteoDomFest) + ' (≥3 causa compensatorio Art. 179 CST) • Dom+Fest: ' + fila.conteoDomFest">
+                  <span [title]="'Domingos laborados: ' + (fila.conteoDomingos ?? fila.conteoDomFest) + ' (≥3 causa compensatorio dominical) • Dom+Fest: ' + fila.conteoDomFest">
                     ☀️ {{ fila.conteoDomFest }}@if (fila.conteoDomingos !== undefined && fila.conteoDomingos !== fila.conteoDomFest) { <small class="dom-sub-count">({{ fila.conteoDomingos }}d)</small> }
                   </span>
                   @if (fila.causaCompensatorioDominical) {
-                    <span class="comp-dom-tag" [title]="'Laboró ' + (fila.conteoDomingos ?? fila.conteoDomFest) + ' domingos (≥3): Causa 1 Compensatorio Legal CST (Art. 179 Par. 1 / Art. 181)'">🏅</span>
+                    <span class="comp-dom-tag" [title]="'Laboró ' + (fila.conteoDomingos ?? fila.conteoDomFest) + ' domingos (≥3): Causa 1 día compensatorio dominical'">🏅</span>
                   }
                 </div>
               </td>
@@ -1587,7 +1587,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       if (t.recesoHabilitado) {
         const tandas = obtenerTandasBreakDeTurno(t);
         const tandasTxt = tandas.map((tb) => `${tb.etiqueta || 'T' + tb.orden} ${tb.inicio}–${tb.fin}`).join(', ');
-        const modoTxt = t.recesoRemunerado ? 'Pagado' : 'No computable Art. 167 CST';
+        const modoTxt = t.recesoRemunerado ? 'Pagado' : 'No computable';
         partes.push(`Break [${tandasTxt}] · Máx ${t.recesoMaxSimultaneos || 1} simult. · ${modoTxt}`);
       } else if (t.minutosAlmuerzo && t.minutosAlmuerzo > 0) {
         partes.push(`${t.minutosAlmuerzo}m almuerzo`);

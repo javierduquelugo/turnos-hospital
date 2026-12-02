@@ -458,10 +458,13 @@
         [catalogoTurnosMap]="catalogos.catalogoTurnosMap()"
         [estadoCuadrante]="ctxMenu.estadoCuadrante"
         [esColaborador]="catalogos.esColaborador()"
+        [resumenTandasBreakDia]="ctxMenu.resumenTandasBreakDia"
         (cerrar)="menuContextualCelda.set(null)"
         (aplicarTurno)="cuadrante.aplicarTurnoEnCelda($event.empId, $event.dia, $event.codigo, 'Menú contextual celda', { origenAccion: 'INSPECTOR' })"
         (revertirAPrevisto)="cuadrante.revertirCeldaAPrevisto($event.empId, $event.dia)"
         (alternarFijacion)="cuadrante.alternarFijacionCelda($event.empId, $event.dia)"
+        (cambiarBreakTanda)="cuadrante.cambiarBreakCelda($event.empId, $event.dia, $event.tandaOrden)"
+        (rebalancearBreaksDia)="cuadrante.rebalancearBreaksDia($event.dia, $event.codigoTurno)"
         (abrirDrawer)="abrirDrawerDesdeMenuContextual($event)"
         (seleccionarPermutaDia)="irAPermutaDesdeInspector($event)">
       </app-celda-menu-contextual>

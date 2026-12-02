@@ -197,7 +197,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
         </div>
         <div class="kpi-card">
           <div class="kpi-num">🏅 {{ kpi.totalCompensatorios }}</div>
-          <div class="kpi-label">Compensatorios Legales CST</div>
+          <div class="kpi-label">Compensatorios Dominicales</div>
         </div>
         <div class="kpi-card" [class.alert-card-kpi]="kpi.criticosBanco > 0">
           <div class="kpi-num">{{ kpi.criticosBanco }} / {{ kpi.totalAusentismoDias }}d</div>
@@ -269,7 +269,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                       }
                     </td>
                     <td class="font-mono"><strong>{{ r.horasTrabajadas }}h</strong></td>
-                    <td class="font-mono" [title]="'Domingos laborados: ' + (r.conteoDomingos ?? r.conteoDomFest) + ' (≥3 causa compensatorio Art. 179 Par. 1 CST) • Dom + Fest: ' + r.conteoDomFest">
+                    <td class="font-mono" [title]="'Domingos laborados: ' + (r.conteoDomingos ?? r.conteoDomFest) + ' (≥3 causa compensatorio dominical) • Dom + Fest: ' + r.conteoDomFest">
                       {{ r.conteoDomingos ?? r.conteoDomFest }} dom@if (r.conteoDomingos !== undefined && r.conteoDomFest !== r.conteoDomingos) { <small class="text-muted">({{ r.conteoDomFest }} D+F)</small> }
                       @if (r.causaCompensatorioDominical) {
                         <span class="comp-dom-tag">+1 Comp</span>
@@ -353,7 +353,7 @@ export type SubVistaReportes = 'PRE_NOMINA' | 'EQUIDAD' | 'BANCO_HORAS' | 'AUSEN
                   <th>Noches Realizadas</th>
                   <th>Domingos / D+F</th>
                   <th>Total Horas Nocturnas</th>
-                  <th>Compensatorio CST</th>
+                  <th>Compensatorio Dom.</th>
                   <th>Índice de Carga / Fatiga</th>
                 </tr>
               </thead>
@@ -747,7 +747,7 @@ export class ReportesNominaComponent {
       lineas.push(`• ${nom} (${cod}): ${h}h/sem · ${dh} d.h. mes · Noc ${noc} · Dom/Fest ${dom}`);
     }
     if (lineas.length === 0) {
-      return `Jornada por días hábiles según reglas de empresa contratante (Ref. CST: ${this.normativa.franjas.nocturna}, Noc ${this.pct(this.normativa.recargos.nocturno)}, Dom ${this.pct(this.normativa.recargos.dominical)})`;
+      return `Jornada por días hábiles según reglas de empresa contratante (Ref.: ${this.normativa.franjas.nocturna}, Noc ${this.pct(this.normativa.recargos.nocturno)}, Dom ${this.pct(this.normativa.recargos.dominical)})`;
     }
     return `Liquidación multi-empresa por días hábiles:\n${lineas.join('\n')}`;
   }

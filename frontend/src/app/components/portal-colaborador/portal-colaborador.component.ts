@@ -572,7 +572,7 @@ export interface DatosEmpleadoPortal {
                     <div
                       class="emp-day-break"
                       [class.is-paid]="brkDia.remunerado"
-                      [title]="'Break ' + brkDia.etiqueta + ': ' + brkDia.inicio + '–' + brkDia.fin + ' (' + (brkDia.remunerado ? 'Pagado' : 'No computable Art. 167 CST') + ')'">
+                      [title]="'Break ' + brkDia.etiqueta + ': ' + brkDia.inicio + '–' + brkDia.fin + ' (' + (brkDia.remunerado ? 'Pagado' : 'No computable') + ')'">
                       🍽️ {{ brkDia.etiqueta }} · {{ brkDia.inicio }}–{{ brkDia.fin }}@if (brkDia.remunerado) { · ☕}
                     </div>
                   }
@@ -929,7 +929,7 @@ export interface DatosEmpleadoPortal {
                         <span
                           class="portal-break-pill"
                           [class.is-paid]="brkEq.remunerado"
-                          [title]="brkEq.remunerado ? 'Break pagado' : 'No computable Art. 167 CST'">
+                          [title]="brkEq.remunerado ? 'Break pagado' : 'Break no computable'">
                           🍽️ {{ brkEq.etiqueta }} · {{ brkEq.inicio }}–{{ brkEq.fin }}
                         </span>
                       } @else {
