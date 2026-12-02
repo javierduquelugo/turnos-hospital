@@ -147,4 +147,125 @@ describe('ConfiguracionCatalogoTurnosComponent (Timeline Interactiva de Breaks)'
     expect(marcas24[1].label).toBe('08');
     expect(marcas24[24].label).toBe('07');
   });
+
+  it('envía los turnos archivados a la parte baja de la lista del catálogo', () => {
+    component.listaTurnosCatalogo = [
+      { codigo: 'G24', nombre: 'Guardia 24h', horario: '07:00 - 07:00 (+1)', horaInicio: '07:00', horaFin: '07:00', horasOrdinarias: 24, horasDiurnas: 13, horasNocturnas: 11, bgHex: '#FEE2E2', textHex: '#991B1B', borderHex: '#FCA5A5', esAusencia: false, esNocturnoPesado: true, descuentaBancoHoras: false, activo: false },
+      { codigo: 'M8', nombre: 'Mañana 8h', horario: '07:00 - 15:00', horaInicio: '07:00', horaFin: '15:00', horasOrdinarias: 8, horasDiurnas: 8, horasNocturnas: 0, bgHex: '#E0F2FE', textHex: '#0369A1', borderHex: '#7DD3FC', esAusencia: false, esNocturnoPesado: false, descuentaBancoHoras: false, activo: true },
+      { codigo: 'T8', nombre: 'Tarde 8h', horario: '15:00 - 23:00', horaInicio: '15:00', horaFin: '23:00', horasOrdinarias: 8, horasDiurnas: 4, horasNocturnas: 4, bgHex: '#FEF08A', textHex: '#854D0E', borderHex: '#FACC15', esAusencia: false, esNocturnoPesado: false, descuentaBancoHoras: false, activo: true },
+    ];
+    expect(component.turnosFiltrados.map((t) => t.codigo)).toEqual(['M8', 'T8', 'G24']);
+  });
+
+  it('integra tandas dentro de Pausa / Receso (11 columnas), usa switch en Paleta y solo lápiz para Editar', () => {
+    component.modalAbierto.set(false);
+    component.listaTurnosCatalogo = [
+      {
+        codigo: 'ADM',
+        nombre: 'Administrativo Oficina 8h',
+        horario: '08:00 - 17:00',
+        horaInicio: '08:00',
+        horaFin: '17:00',
+        horasOrdinarias: 8,
+        horasDiurnas: 8,
+        horasNocturnas: 0,
+        minutosAlmuerzo: 60,
+        recesoHabilitado: true,
+        recesoRemunerado: false,
+        recesoMaxSimultaneos: 2,
+        recesoTandasJson: [{ orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', duracionMin: 60 }],
+        bgHex: '#F3F4F6',
+        textHex: '#374151',
+        borderHex: '#D1D5DB',
+        esAusencia: false,
+        esNocturnoPesado: false,
+        descuentaBancoHoras: false,
+        visibleEnPaleta: true,
+        activo: true,
+      },
+    ];
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    const headers = Array.from(el.querySelectorAll('.catalogo-table thead th')).map((th) => th.textContent?.trim());
+    expect(headers.length).toBe(11);
+    expect(headers).not.toContain('Tandas');
+
+    const pausaCell = el.querySelector('.catalogo-table tbody td.col-pausa');
+    expect(pausaCell?.textContent).toContain('12:00–13:00');
+    expect(pausaCell?.textContent).toContain('1 tanda · máx. 2');
+
+    const switchBtn = el.querySelector('.catalogo-table tbody .btn-palette-switch') as HTMLButtonElement;
+    expect(switchBtn).not.toBeNull();
+    expect(switchBtn.classList.contains('active')).toBeTrue();
+
+    const editBtn = el.querySelector('.catalogo-table tbody .btn-action-edit') as HTMLButtonElement;
+    expect(editBtn).not.toBeNull();
+    expect(editBtn.textContent?.trim()).toBe('✏️');
+  });
+
+  it('ordena por defecto según el flujo operativo del hospital y permite ordenar clicando encabezados (manteniendo archivados abajo)', () => {
+    const mk = (overrides: Record<string, any>) => ({
+      codigo: 'X',
+      nombre: 'Turno',
+      horario: '07:00 - 15:00',
+      horaInicio: '07:00',
+      horaFin: '15:00',
+      horasOrdinarias: 8,
+      horasDiurnas: 8,
+      horasNocturnas: 0,
+      bgHex: '#E0F2FE',
+      textHex: '#0369A1',
+      borderHex: '#7DD3FC',
+      esAusencia: false,
+      esNocturnoPesado: false,
+      descuentaBancoHoras: false,
+      visibleEnPaleta: true,
+      activo: true,
+      ...overrides,
+    });
+
+    component.listaTurnosCatalogo = [
+      mk({ codigo: 'VAC', nombre: 'Vacaciones', horaInicio: '00:00', horaFin: '23:59', horasOrdinarias: 0, horasDiurnas: 0, esAusencia: true }),
+      mk({ codigo: 'G24', nombre: 'Guardia 24h', horaInicio: '07:00', horaFin: '07:00', horasOrdinarias: 24, horasDiurnas: 13, horasNocturnas: 11, esNocturnoPesado: true, activo: false }),
+      mk({ codigo: 'N8', nombre: 'Noche 8h', horaInicio: '21:30', horaFin: '07:00', horasOrdinarias: 9, horasDiurnas: 1, horasNocturnas: 8 }),
+      mk({ codigo: 'L', nombre: 'Libre', horaInicio: '00:00', horaFin: '23:59', horasOrdinarias: 0, horasDiurnas: 0 }),
+      mk({ codigo: 'T8', nombre: 'Tarde 8h', horaInicio: '15:00', horaFin: '23:00', horasOrdinarias: 8, horasDiurnas: 4, horasNocturnas: 4 }),
+      mk({ codigo: 'M8', nombre: 'Mañana 8h', horaInicio: '07:00', horaFin: '15:00', horasOrdinarias: 8, horasDiurnas: 8 }),
+      mk({ codigo: 'MD', nombre: 'Madrugada 8h', horaInicio: '06:00', horaFin: '14:00', horasOrdinarias: 8, horasDiurnas: 8 }),
+      mk({ codigo: 'M6', nombre: 'Mañana 6h', horaInicio: '07:00', horaFin: '13:00', horasOrdinarias: 6, horasDiurnas: 6 }),
+      mk({ codigo: 'D12', nombre: 'Diurna 12h', horaInicio: '07:00', horaFin: '19:00', horasOrdinarias: 12, horasDiurnas: 12 }),
+      mk({ codigo: 'N5', nombre: 'Vespertino Nocturno', horaInicio: '18:00', horaFin: '23:00', horasOrdinarias: 5, horasDiurnas: 1, horasNocturnas: 4 }),
+      mk({ codigo: 'COMP', nombre: 'Compensatorio', horaInicio: '00:00', horaFin: '23:59', horasOrdinarias: 0, horasDiurnas: 0, descuentaBancoHoras: true }),
+      mk({ codigo: 'LE', nombre: 'Libre Especial', horaInicio: '00:00', horaFin: '23:59', horasOrdinarias: 0, horasDiurnas: 0 }),
+    ];
+
+    // 1. Orden operativo natural: Diurnos (T8 4d/4n se queda en Diurnos) -> Guardias/Noches (N5 1d/4n entra por mayoría nocturna) -> Descansos -> Ausencias -> Archivados
+    expect(component.turnosFiltrados.map((t) => t.codigo)).toEqual([
+      'MD', 'M6', 'M8', 'T8', 'D12', 'N5', 'N8', 'L', 'COMP', 'LE', 'VAC', 'G24',
+    ]);
+
+    // 1b. Pestaña Guardias y Noches incluye turnos de mayoría nocturna como N5 (18:00-23:00) y N8, pero no T8 (4d/4n)
+    component.filtroFamiliaTurno = 'GUARDIAS';
+    expect(component.turnosFiltrados.map((t) => t.codigo)).toEqual(['D12', 'N5', 'N8', 'G24']);
+    component.filtroFamiliaTurno = 'TODOS';
+
+    // 2. Clic en columna Duración: asc -> desc -> vuelve al orden operativo (G24 archivado siempre al final)
+    component.alternarOrdenColumna('duracion');
+    expect(component.direccionOrden).toBe('asc');
+    expect(component.turnosFiltrados[component.turnosFiltrados.length - 1].codigo).toBe('G24');
+    expect(component.turnosFiltrados[0].horasOrdinarias).toBe(0);
+
+    component.alternarOrdenColumna('duracion');
+    expect(component.direccionOrden).toBe('desc');
+    expect(component.turnosFiltrados[0].codigo).toBe('D12');
+    expect(component.turnosFiltrados[component.turnosFiltrados.length - 1].codigo).toBe('G24');
+
+    // 3er clic restablece el orden natural
+    component.alternarOrdenColumna('duracion');
+    expect(component.columnaOrden).toBeNull();
+    expect(component.turnosFiltrados.map((t) => t.codigo)).toEqual([
+      'MD', 'M6', 'M8', 'T8', 'D12', 'N5', 'N8', 'L', 'COMP', 'LE', 'VAC', 'G24',
+    ]);
+  });
 });

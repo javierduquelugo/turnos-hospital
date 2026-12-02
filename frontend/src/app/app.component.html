@@ -87,6 +87,7 @@
       [clonandoConCtrl]="cuadrante.clonandoConCtrl()"
       [turnoClonandoConCtrl]="cuadrante.turnoClonandoConCtrl()"
       [teclaCtrlPresionada]="cuadrante.teclaCtrlPresionada()"
+      [bufferTecladoEstado]="cuadrante.bufferTecladoEstado()"
       [diasDelMes]="cuadrante.diasDelMes()"
       [celdaEnfocada]="cuadrante.celdaEnfocada()"
       [filasCuadrante]="cuadrante.filasCuadrante()"
@@ -120,6 +121,7 @@
       (keyDownCelda)="cuadrante.onKeyDownCelda($event.event, $event.empId, $event.dia)"
       (abrirMenuContextualCelda)="abrirMenuContextualPlanificador($event)"
       (abrirInspectorCelda)="abrirDrawerPlanificador($event)"
+      (rebalancearBreaksMes)="cuadrante.rebalancearBreaksMes()"
     />
   }
 

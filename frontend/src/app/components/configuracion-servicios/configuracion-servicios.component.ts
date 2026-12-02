@@ -156,26 +156,20 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
                   </span>
                 </td>
                 <td>
+                  @let turnosSrv = obtenerTurnosConMetaUnificada(srv);
+                  @let turnosAbierto = serviciosTurnosExpandidos().has(srv.id);
                   <div class="metas-cell-stack">
-                    <div class="turnos-metas-unified-wrap">
-                      @for (item of obtenerTurnosConMetaUnificada(srv); track item.codigo) {
-                        <span
-                          class="turno-meta-unified-chip"
-                          [style.background-color]="item.bgHex"
-                          [style.color]="item.textHex"
-                          [style.border-color]="item.borderHex"
-                          [title]="item.tooltip">
-                          <strong>{{ item.codigo }}</strong>
-                          @if (item.tieneMeta) {
-                            <span class="tmu-sep">·</span>
-                            <span class="tmu-val">{{ item.metaBase }}</span>
-                            @if (srv.modalidadDias === 'TODOS_GUARDIA_FDS' && item.metaDomFest !== item.metaBase) {
-                              <small class="tmu-df">(DF:{{ item.metaDomFest }})</small>
-                            }
-                          }
-                        </span>
-                      }
-                    </div>
+                    <button
+                      type="button"
+                      (click)="alternarDespliegueTurnos(srv.id)"
+                      class="btn-personal-toggle btn-turnos-toggle"
+                      [class.is-expanded]="turnosAbierto"
+                      [attr.aria-expanded]="turnosAbierto"
+                      [title]="construirTooltipResumenTurnos(srv, turnosSrv)"
+                    >
+                      <span>🕒 {{ turnosSrv.length }} {{ turnosSrv.length === 1 ? 'turno' : 'turnos' }}</span>
+                      <span class="personal-toggle-arrow">{{ turnosAbierto ? '▲ Ocultar' : '▼ Ver' }}</span>
+                    </button>
                     <small class="modalidad-subtext">
                       {{ etiquetaModalidadDias(srv.modalidadDias) }}
                     </small>
@@ -253,6 +247,74 @@ export type PestanaModalServicio = 'GENERAL' | 'PERSONAL' | 'APOYO';
                   </div>
                 </td>
               </tr>
+
+              @if (serviciosTurnosExpandidos().has(srv.id)) {
+                @let turnosDetalle = obtenerTurnosConMetaUnificada(srv);
+                <tr class="row-personal-desplegado">
+                  <td colspan="7" class="row-personal-cell">
+                    <div class="personal-drawer-card turnos-drawer-card">
+                      <div class="personal-drawer-header">
+                        <div class="personal-drawer-title-group">
+                          <span class="personal-drawer-icon" aria-hidden="true">🕒</span>
+                          <strong class="personal-drawer-title">
+                            Turnos y Metas Operativas — {{ srv.nombre }} ({{ srv.codigo }})
+                          </strong>
+                          <span class="personal-drawer-count-pill">
+                            {{ turnosDetalle.length }} {{ turnosDetalle.length === 1 ? 'turno habilitado' : 'turnos habilitados' }}
+                          </span>
+                          <span class="turnos-drawer-modalidad-pill">
+                            {{ etiquetaModalidadDias(srv.modalidadDias) }}
+                          </span>
+                        </div>
+                        <div class="personal-drawer-actions">
+                          <button
+                            type="button"
+                            class="btn-outline btn-plantilla-sm"
+                            (click)="editarServicioEnPestana(srv, 'GENERAL')">
+                            ✏️ Configurar Turnos y Metas
+                          </button>
+                        </div>
+                      </div>
+
+                      @if (turnosDetalle.length > 0) {
+                        <div class="turnos-drawer-grid">
+                          @for (item of turnosDetalle; track item.codigo) {
+                            <div class="turno-drawer-item" [title]="item.tooltip">
+                              <span
+                                class="turno-drawer-code"
+                                [style.background-color]="item.bgHex"
+                                [style.color]="item.textHex"
+                                [style.border-color]="item.borderHex">
+                                {{ item.codigo }}
+                              </span>
+                              <div class="turno-drawer-info">
+                                <span class="turno-drawer-name">{{ item.nombre }}</span>
+                                <span class="turno-drawer-schedule">{{ item.horario }}</span>
+                              </div>
+                              <div class="turno-drawer-meta">
+                                @if (item.tieneMeta) {
+                                  <span class="turno-drawer-meta-pill">Meta: <strong>{{ item.metaBase }}</strong>/día</span>
+                                  @if (srv.modalidadDias === 'TODOS_GUARDIA_FDS' && item.metaDomFest !== item.metaBase) {
+                                    <span class="turno-drawer-df-pill">Dom/Fest: <strong>{{ item.metaDomFest }}</strong></span>
+                                  }
+                                } @else {
+                                  <span class="turno-drawer-nometa-pill">Sin meta</span>
+                                }
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      } @else {
+                        <div class="text-muted">Este servicio no tiene turnos operativos configurados.</div>
+                      }
+
+                      <div class="turnos-drawer-footnote">
+                        ℹ️ Descansos (<code>L</code>, <code>S</code>, <code>COMP</code>) y novedades de ley (<code>VAC</code>, <code>INC</code>, <code>LIC</code>, <code>FAM</code>) están habilitados automáticamente en el cuadro.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              }
 
               @if (serviciosExpandidos().has(srv.id)) {
                 <tr class="row-personal-desplegado">
@@ -1106,6 +1168,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
   modalAbierto = signal<boolean>(false);
   pestanaActiva = signal<PestanaModalServicio>('GENERAL');
   serviciosExpandidos = signal<Set<string>>(new Set<string>());
+  serviciosTurnosExpandidos = signal<Set<string>>(new Set<string>());
   filtroMacroproceso = signal<string>('TODOS');
   busquedaServicio = signal<string>('');
   busquedaEmpleadoForm = signal<string>('');
@@ -1411,6 +1474,35 @@ export class ConfiguracionServiciosComponent implements OnChanges {
     });
   }
 
+  alternarDespliegueTurnos(servicioId: string): void {
+    this.serviciosTurnosExpandidos.update((set) => {
+      const nuevo = new Set(set);
+      if (nuevo.has(servicioId)) {
+        nuevo.delete(servicioId);
+      } else {
+        nuevo.add(servicioId);
+      }
+      return nuevo;
+    });
+  }
+
+  construirTooltipResumenTurnos(
+    srv: ServicioHospitalario,
+    turnos: Array<{ codigo: string; nombre: string; tieneMeta: boolean; metaBase: number; metaDomFest: number }>
+  ): string {
+    if (!turnos || turnos.length === 0) {
+      return `Clic para ver turnos de ${srv.nombre}`;
+    }
+    const resumen = turnos
+      .map((t) => {
+        if (!t.tieneMeta) return `${t.codigo} (${t.nombre})`;
+        const df = srv.modalidadDias === 'TODOS_GUARDIA_FDS' && t.metaDomFest !== t.metaBase ? `, DF:${t.metaDomFest}` : '';
+        return `${t.codigo}: ${t.metaBase}/día${df}`;
+      })
+      .join(' · ');
+    return `Clic para desplegar turnos de ${srv.nombre}\n${resumen}`;
+  }
+
   expandirTodosLosServicios(): void {
     if (this.serviciosExpandidos().size === this.servicios.length) {
       this.serviciosExpandidos.set(new Set());
@@ -1540,6 +1632,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
   obtenerTurnosConMetaUnificada(srv: ServicioHospitalario): Array<{
     codigo: string;
     nombre: string;
+    horario: string;
     bgHex: string;
     textHex: string;
     borderHex: string;
@@ -1555,6 +1648,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
     const resultado: Array<{
       codigo: string;
       nombre: string;
+      horario: string;
       bgHex: string;
       textHex: string;
       borderHex: string;
@@ -1586,6 +1680,7 @@ export class ConfiguracionServiciosComponent implements OnChanges {
       resultado.push({
         codigo: cod,
         nombre: t.nombre,
+        horario: t.horario || 'Descanso / Novedad',
         bgHex: t.bgHex || '#E0F2FE',
         textHex: t.textHex || '#0369A1',
         borderHex: t.borderHex || '#7DD3FC',

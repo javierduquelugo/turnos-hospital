@@ -572,4 +572,162 @@ describe('CuadranteStore', () => {
       })
     );
   });
+
+  it('asigna atajos numericos dinamicos por paleta del servicio (1..9 + 0=L) y soporta escritura directa hibrida sin interceptar Ctrl/Alt', () => {
+    const turnoLE = {
+      ...CATALOGO_TURNOS['L'],
+      codigo: 'LE',
+      nombre: 'Libre Especial',
+      horasOrdinarias: 0,
+      horasDiurnas: 0,
+      horasNocturnas: 0,
+      esAusencia: false,
+    };
+    const turnoM6 = {
+      ...CATALOGO_TURNOS['M8'],
+      codigo: 'M6',
+      nombre: 'Mañana 6h',
+      horario: '07:00 - 13:00',
+      horasOrdinarias: 6,
+      horasDiurnas: 6,
+      horasNocturnas: 0,
+    };
+    catalogos.aplicarCatalogoTurnosDesdeDb([
+      ...Object.values(CATALOGO_TURNOS),
+      turnoM6,
+      turnoLE,
+    ]);
+    catalogos.aplicarServiciosDesdeDb([
+      { ...srvUrg, turnosHabilitados: ['M6', 'M8', 'T8', 'N12', 'S', 'L', 'LE', 'VAC'] },
+      srvMat,
+    ]);
+    store.estadosPorCuadrante.set({ 'srv-urg::2026-11': 'BORRADOR' });
+
+    const crearKeyEvent = (key: string, opts: Partial<KeyboardEventInit> = {}) => {
+      const ev = new KeyboardEvent('keydown', { key, cancelable: true, ...opts });
+      spyOn(ev, 'preventDefault').and.callThrough();
+      return ev;
+    };
+
+    // 1. Atajos numéricos dinámicos según orden visual de la paleta:
+    //    Diurnos (1=M8, 2=T8, 3=M6), Guardias (4=N12), Descansos (5=S, ..., 0=L)
+    store.onKeyDownCelda(crearKeyEvent('1'), 'e1', 1);
+    expect(store.asignaciones()['e1'][1].codigo).toBe('M8');
+
+    store.onKeyDownCelda(crearKeyEvent('2'), 'e1', 2);
+    expect(store.asignaciones()['e1'][2].codigo).toBe('T8');
+
+    store.onKeyDownCelda(crearKeyEvent('3'), 'e1', 10);
+    expect(store.asignaciones()['e1'][10].codigo).toBe('M6');
+
+    store.onKeyDownCelda(crearKeyEvent('0'), 'e1', 3);
+    expect(store.asignaciones()['e1'][3].codigo).toBe('L');
+
+    // 2. Nunca interceptar Ctrl+C / Ctrl+V / Alt+1
+    const ctrlC = crearKeyEvent('c', { ctrlKey: true });
+    store.onKeyDownCelda(ctrlC, 'e1', 3);
+    expect(ctrlC.preventDefault).not.toHaveBeenCalled();
+    expect(store.asignaciones()['e1'][3].codigo).toBe('L');
+
+    const alt1 = crearKeyEvent('1', { altKey: true });
+    store.onKeyDownCelda(alt1, 'e1', 3);
+    expect(alt1.preventDefault).not.toHaveBeenCalled();
+    expect(store.asignaciones()['e1'][3].codigo).toBe('L');
+
+    // 3. Escritura directa: coincidencia única ('s' -> S, 't' -> T8) aplica al instante
+    store.onKeyDownCelda(crearKeyEvent('s'), 'e1', 4);
+    expect(store.asignaciones()['e1'][4].codigo).toBe('S');
+
+    store.onKeyDownCelda(crearKeyEvent('t'), 'e1', 5);
+    expect(store.asignaciones()['e1'][5].codigo).toBe('T8');
+
+    // 4. Desambiguación alfanumérica ('m' -> muestra opciones M8/M6; '6' -> aplica M6)
+    store.onKeyDownCelda(crearKeyEvent('m'), 'e1', 6);
+    expect(store.asignaciones()['e1'][6]).toBeUndefined();
+    expect(store.bufferTecladoEstado()).toEqual({ texto: 'M', opciones: ['M8', 'M6'] });
+
+    store.onKeyDownCelda(crearKeyEvent('6'), 'e1', 6);
+    expect(store.asignaciones()['e1'][6].codigo).toBe('M6');
+    expect(store.bufferTecladoEstado()).toBeNull();
+
+    // 5. Desambiguación con prefijo exacto ('l' con L y LE): 'l' + 'e' -> LE; 'l' + Enter -> L
+    store.onKeyDownCelda(crearKeyEvent('l'), 'e1', 7);
+    expect(store.bufferTecladoEstado()).toEqual({ texto: 'L', opciones: ['L', 'LE'] });
+    store.onKeyDownCelda(crearKeyEvent('e'), 'e1', 7);
+    expect(store.asignaciones()['e1'][7].codigo).toBe('LE');
+    expect(store.bufferTecladoEstado()).toBeNull();
+
+    store.onKeyDownCelda(crearKeyEvent('l'), 'e1', 8);
+    expect(store.bufferTecladoEstado()?.texto).toBe('L');
+    store.onKeyDownCelda(crearKeyEvent('Enter'), 'e1', 8);
+    expect(store.asignaciones()['e1'][8].codigo).toBe('L');
+    expect(store.bufferTecladoEstado()).toBeNull();
+
+    // 6. No permite teclear ausencias de solo lectura (VAC/INC) ni turnos no habilitados en el servicio (D12)
+    store.onKeyDownCelda(crearKeyEvent('v'), 'e1', 9);
+    store.onKeyDownCelda(crearKeyEvent('i'), 'e1', 9);
+    store.onKeyDownCelda(crearKeyEvent('d'), 'e1', 9);
+    expect(store.asignaciones()['e1'][9]).toBeUndefined();
+  });
+
+  it('rebalancearBreaksMes corrige multiples dias en BORRADOR al instante y solicita confirmacion en PUBLICADO', () => {
+    const notificacion = TestBed.inject(NotificacionStore);
+    const turnoTandas = {
+      ...CATALOGO_TURNOS['ADM'],
+      codigo: 'ADM_B',
+      nombre: 'Admin Tandas',
+      recesoHabilitado: true,
+      recesoRemunerado: false,
+      recesoMaxSimultaneos: 1,
+      recesoTandasJson: [
+        { orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', duracionMin: 60 },
+        { orden: 2, etiqueta: 'T2', inicio: '13:00', fin: '14:00', duracionMin: 60 },
+      ],
+    };
+    catalogos.aplicarCatalogoTurnosDesdeDb([...Object.values(CATALOGO_TURNOS), turnoTandas]);
+    catalogos.aplicarServiciosDesdeDb([{ ...srvUrg, turnosHabilitados: ['ADM_B', 'L'] }, srvMat]);
+    catalogos.aplicarEmpleadosDesdeDb([
+      { id: 'e1', documento: '101', nombre: 'Ana', categoria: { nombre: 'Enfermero(a) Jefe' }, servicioBaseId: 'srv-urg', horasContratoMes: 168 },
+      { id: 'e2', documento: '102', nombre: 'Luis', categoria: { nombre: 'Enfermero(a) Jefe' }, servicioBaseId: 'srv-urg', horasContratoMes: 168 },
+    ]);
+
+    const matrizTraslapada = {
+      '2026-11': {
+        e1: {
+          5: { codigo: 'ADM_B' as const, servicioEjecutorId: 'srv-urg', breakTandaOrden: 1, breakInicio: '12:00', breakFin: '13:00', fijada: true },
+          6: { codigo: 'ADM_B' as const, servicioEjecutorId: 'srv-urg', breakTandaOrden: 1, breakInicio: '12:00', breakFin: '13:00' },
+        },
+        e2: {
+          5: { codigo: 'ADM_B' as const, servicioEjecutorId: 'srv-urg', breakTandaOrden: 1, breakInicio: '12:00', breakFin: '13:00' },
+          6: { codigo: 'ADM_B' as const, servicioEjecutorId: 'srv-urg', breakTandaOrden: 1, breakInicio: '12:00', breakFin: '13:00' },
+        },
+      },
+    };
+
+    // En BORRADOR rebalancea ambos días directamente y deja 0 alertas
+    store.estadosPorCuadrante.set({ 'srv-urg::2026-11': 'BORRADOR' });
+    store.asignacionesPorPeriodo.set(matrizTraslapada);
+    expect(store.resumenSimultaneidadBreaks().totalAlertas).toBe(2);
+
+    store.rebalancearBreaksMes();
+    expect(store.resumenSimultaneidadBreaks().totalAlertas).toBe(0);
+    expect(store.asignaciones()['e1'][5].breakTandaOrden).toBe(1); // Fijada intacta
+    expect(store.asignaciones()['e2'][5].breakTandaOrden).toBe(2);
+    expect(apiSpy.guardarLoteCuadrante).toHaveBeenCalled();
+
+    // En PUBLICADO exige confirmación antes de modificar
+    apiSpy.guardarLoteCuadrante.calls.reset();
+    store.estadosPorCuadrante.set({ 'srv-urg::2026-11': 'PUBLICADO' });
+    store.asignacionesPorPeriodo.set(matrizTraslapada);
+    const confirmSpy = spyOn(notificacion, 'abrirConfirmacion').and.callThrough();
+
+    store.rebalancearBreaksMes();
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(apiSpy.guardarLoteCuadrante).not.toHaveBeenCalled();
+
+    // Al confirmar el modal aplica el balanceo
+    confirmSpy.calls.mostRecent().args[0].onConfirmar();
+    expect(store.resumenSimultaneidadBreaks().totalAlertas).toBe(0);
+    expect(apiSpy.guardarLoteCuadrante).toHaveBeenCalledTimes(1);
+  });
 });

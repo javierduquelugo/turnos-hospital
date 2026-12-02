@@ -12,6 +12,7 @@ import {
   contarDiasHabilesMes,
   contarDiasHabilesProrrateados,
   crearPredicadoDescanso,
+  esCodigoAusenciaIntranet,
   esCodigoExoneracionContrato,
   esTurnoNocturnoPrincipal,
   evaluarEstadoBancoHoras,
@@ -468,4 +469,114 @@ export function guardarStorageSeguro<T>(key: string, valor: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(valor));
   } catch {}
+}
+
+export type FamiliaTurnoPaleta = 'DIURNO' | 'GUARDIA_NOCHE' | 'DESCANSO' | 'AUSENCIA';
+
+/**
+ * Clasificación canónica de familias visuales en la paleta del planificador.
+ * Compartida entre la vista y el motor de atajos de teclado para garantizar orden idéntico.
+ */
+export function clasificarFamiliaTurnoPaleta(t: TipoTurnoConfig): FamiliaTurnoPaleta {
+  const cod = (t.codigo || '').toUpperCase();
+  if (t.esAusencia || esCodigoAusenciaIntranet(cod)) {
+    return 'AUSENCIA';
+  }
+  if (
+    ['L', 'S', 'COMP', 'DISP', 'FAM'].includes(cod) ||
+    (t.horasOrdinarias === 0 && !t.esAusencia)
+  ) {
+    return 'DESCANSO';
+  }
+  if (
+    t.esNocturnoPesado ||
+    (t.horasNocturnas || 0) >= 6 ||
+    (t.horasNocturnas || 0) > (t.horasDiurnas || 0) ||
+    (t.horasOrdinarias || 0) >= 12 ||
+    ['N8', 'N12', 'G24', 'D12', 'G12'].includes(cod)
+  ) {
+    return 'GUARDIA_NOCHE';
+  }
+  return 'DIURNO';
+}
+
+/**
+ * Devuelve los turnos editables de la paleta del servicio activo en el orden visual exacto
+ * (Diurnos -> Guardias & Noches -> Descansos), excluyendo novedades Intranet de solo lectura.
+ */
+export function ordenarTurnosEditablesPaleta(listaTurnosPaleta: ReadonlyArray<TipoTurnoConfig>): TipoTurnoConfig[] {
+  const diurnos: TipoTurnoConfig[] = [];
+  const guardias: TipoTurnoConfig[] = [];
+  const descansos: TipoTurnoConfig[] = [];
+  for (const t of listaTurnosPaleta || []) {
+    const fam = clasificarFamiliaTurnoPaleta(t);
+    if (fam === 'DIURNO') diurnos.push(t);
+    else if (fam === 'GUARDIA_NOCHE') guardias.push(t);
+    else if (fam === 'DESCANSO') descansos.push(t);
+  }
+  return [...diurnos, ...guardias, ...descansos];
+}
+
+export interface MapaAtajosPaleta {
+  /** Tecla ('1'..'9', '0') -> Código de turno ('M8', 'L', ...). */
+  porTecla: Record<string, string>;
+  /** Código de turno ('M8', 'L', ...) -> Tecla ('1'..'9', '0'). */
+  porCodigo: Record<string, string>;
+  /** Lista ordenada de pares para mostrar en la guía rápida de atajos. */
+  items: Array<{ tecla: string; codigo: string; nombre: string; bgHex: string; textHex: string; borderHex: string }>;
+}
+
+/**
+ * Genera el mapa dinámico de atajos numéricos a partir de la paleta real del servicio activo:
+ * - Tecla `0`: reservada siempre para `L` (Libre) si existe en la paleta.
+ * - Teclas `1`..`9`: asignadas en orden visual exacto al resto de turnos editables del servicio.
+ */
+export function construirAtajosNumericosPaleta(
+  listaTurnosPaleta: ReadonlyArray<TipoTurnoConfig>
+): MapaAtajosPaleta {
+  const editables = ordenarTurnosEditablesPaleta(listaTurnosPaleta);
+  const porTecla: Record<string, string> = {};
+  const porCodigo: Record<string, string> = {};
+  const items: MapaAtajosPaleta['items'] = [];
+
+  let num = 1;
+  let turnoLibre: TipoTurnoConfig | null = null;
+
+  for (const t of editables) {
+    const cod = (t.codigo || '').toUpperCase();
+    if (!cod) continue;
+    if (cod === 'L') {
+      turnoLibre = t;
+      continue;
+    }
+    if (num <= 9) {
+      const tecla = String(num);
+      porTecla[tecla] = t.codigo;
+      porCodigo[cod] = tecla;
+      items.push({
+        tecla,
+        codigo: t.codigo,
+        nombre: t.nombre,
+        bgHex: t.bgHex,
+        textHex: t.textHex,
+        borderHex: t.borderHex,
+      });
+      num++;
+    }
+  }
+
+  if (turnoLibre) {
+    porTecla['0'] = turnoLibre.codigo;
+    porCodigo['L'] = '0';
+    items.push({
+      tecla: '0',
+      codigo: turnoLibre.codigo,
+      nombre: turnoLibre.nombre,
+      bgHex: turnoLibre.bgHex,
+      textHex: turnoLibre.textHex,
+      borderHex: turnoLibre.borderHex,
+    });
+  }
+
+  return { porTecla, porCodigo, items };
 }

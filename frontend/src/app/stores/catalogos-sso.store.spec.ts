@@ -111,6 +111,42 @@ describe('CatalogosSsoStore', () => {
     expect(store.listaTurnosCatalogo().some((t) => t.codigo === 'M' || t.codigo === 'BLANCO')).toBeFalse();
   });
 
+  it('al cargar catalogo completo desde PostgreSQL (reemplazarCompleto=true) no resucita turnos eliminados como FAM desde el fallback local', () => {
+    expect(store.catalogoTurnosMap()['FAM']).toBeDefined();
+
+    store.aplicarCatalogoTurnosDesdeDb(
+      [
+        {
+          codigo: 'M8',
+          nombre: 'Mañana 8h',
+          horaInicio: '07:00',
+          horaFin: '15:00',
+          horasOrdinarias: 8,
+          horasDiurnas: 8,
+          horasNocturnas: 0,
+          activo: true,
+        },
+        {
+          codigo: 'L',
+          nombre: 'Libre Programado',
+          horaInicio: '00:00',
+          horaFin: '23:59',
+          horasOrdinarias: 0,
+          horasDiurnas: 0,
+          horasNocturnas: 0,
+          activo: true,
+        },
+      ],
+      true
+    );
+
+    expect(store.catalogoTurnosMap()['FAM']).toBeUndefined();
+    expect(store.listaTurnosCatalogo().some((t) => t.codigo === 'FAM')).toBeFalse();
+    expect(store.listaTurnosCatalogo().map((t) => t.codigo)).toEqual(['M8', 'L']);
+    // Los alias legacy ocultos siguen disponibles solo en el mapa interno para históricos, no en la tabla
+    expect(store.catalogoTurnosMap()['M']?.visibleEnPaleta).toBeFalse();
+  });
+
   it('revierte dia civico en cache y versionCacheFestivos si falla el backend y protege festivos oficiales', () => {
     const versionInicial = store.versionCacheFestivos();
     store.nuevoFestivoFecha.set('2026-07-20'); // Festivo oficial Colombia

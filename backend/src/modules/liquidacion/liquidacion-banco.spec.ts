@@ -412,4 +412,87 @@ describe('LiquidacionService + BancoHorasNominaService (Cascada, Prorrateo, COMP
     expect(res.bancoDeHoras.nuevoSaldoAcumuladoContinuo).toBe(38); // 20 + 18
     expect(res.bancoDeHoras.estadoAlerta).toBe('CRITICO_SOBREACUMULACION');
   });
+
+  it('sincronizarBreaksPorTipoTurno rebalancea celdas no fijadas en BORRADOR, solo actualiza horarios en PUBLICADO y excluye CERRADO_NOMINA', async () => {
+    prismaMock.tipoTurno = {
+      findUnique: jest.fn(async () => ({
+        id: 'tt-adm',
+        codigo: 'ADM',
+        horaInicio: '08:00',
+        horaFin: '17:00',
+        horasOrdinarias: 8,
+        recesoHabilitado: true,
+        recesoRemunerado: false,
+        esAusencia: false,
+        minutosAlmuerzo: 60,
+        recesoTandasJson: [
+          { orden: 1, etiqueta: 'T1', inicio: '12:15', fin: '13:15', duracionMin: 60 },
+          { orden: 2, etiqueta: 'T2', inicio: '13:15', fin: '14:15', duracionMin: 60 },
+        ],
+      })),
+    };
+    prismaMock.asignacionTurno.findMany.mockResolvedValueOnce([
+      // BORRADOR día 1: ambos estaban pegados en T1 con horario viejo 12:00-13:00 (e1 fijada)
+      {
+        id: 'a-borr-1',
+        fecha: new Date('2026-11-01T00:00:00.000Z'),
+        empleadoId: 'e1',
+        fijada: true,
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+        cuadrante: { servicioId: 'srv-1', estado: 'BORRADOR' },
+      },
+      {
+        id: 'a-borr-2',
+        fecha: new Date('2026-11-01T00:00:00.000Z'),
+        empleadoId: 'e2',
+        fijada: false,
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+        cuadrante: { servicioId: 'srv-1', estado: 'BORRADOR' },
+      },
+      // PUBLICADO día 2: ambos estaban en T1; NO debe mover a e4 a T2 silenciosamente, solo actualizar horario de T1
+      {
+        id: 'a-pub-1',
+        fecha: new Date('2026-11-02T00:00:00.000Z'),
+        empleadoId: 'e3',
+        fijada: false,
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+        cuadrante: { servicioId: 'srv-1', estado: 'PUBLICADO' },
+      },
+      {
+        id: 'a-pub-2',
+        fecha: new Date('2026-11-02T00:00:00.000Z'),
+        empleadoId: 'e4',
+        fijada: false,
+        breakTandaOrden: 1,
+        breakInicio: '12:00',
+        breakFin: '13:00',
+        cuadrante: { servicioId: 'srv-1', estado: 'PUBLICADO' },
+      },
+    ]);
+    prismaMock.asignacionTurno.update.mockImplementation(async (args: any) => args);
+    prismaMock.$transaction = jest.fn(async (ops: any[]) => Promise.all(ops));
+
+    const actualizados = await liquidacionService.sincronizarBreaksPorTipoTurno('tt-adm');
+    expect(actualizados).toBe(4);
+    expect(prismaMock.asignacionTurno.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { tipoTurnoId: 'tt-adm', cuadrante: { estado: { not: 'CERRADO_NOMINA' } } },
+      })
+    );
+
+    const llamadas = prismaMock.asignacionTurno.update.mock.calls.map((c: any[]) => c[0]);
+    const porId = new Map(llamadas.map((x: any) => [x.where.id, x.data]));
+    // e1 fijada conserva T1 con horario actualizado; e2 (no fijada en BORRADOR) pasa a T2
+    expect(porId.get('a-borr-1')).toEqual({ breakTandaOrden: 1, breakInicio: '12:15', breakFin: '13:15' });
+    expect(porId.get('a-borr-2')).toEqual({ breakTandaOrden: 2, breakInicio: '13:15', breakFin: '14:15' });
+    // En PUBLICADO ambos conservan T1 y solo sincronizan horario nuevo
+    expect(porId.get('a-pub-1')).toEqual({ breakTandaOrden: 1, breakInicio: '12:15', breakFin: '13:15' });
+    expect(porId.get('a-pub-2')).toEqual({ breakTandaOrden: 1, breakInicio: '12:15', breakFin: '13:15' });
+  });
 });

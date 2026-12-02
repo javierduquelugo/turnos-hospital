@@ -40,39 +40,129 @@
   min-width: 210px;
 }
 
-.turnos-metas-unified-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.turno-meta-unified-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  border: 1.5px solid;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.25;
+.btn-turnos-toggle {
+  align-self: flex-start;
   white-space: nowrap;
 }
 
-.tmu-sep {
-  opacity: 0.55;
+.turnos-drawer-card {
+  border-color: #dbeafe;
+  background: #fbfdff;
 }
 
-.tmu-val {
-  font-family: monospace;
+.turnos-drawer-modalidad-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.turnos-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.turno-drawer-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.turno-drawer-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1.5px solid;
   font-size: 11.5px;
   font-weight: 800;
+  line-height: 1.2;
+  flex-shrink: 0;
 }
 
-.tmu-df {
-  font-size: 9.5px;
-  opacity: 0.85;
+.turno-drawer-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.turno-drawer-name {
+  font-size: 12px;
   font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turno-drawer-schedule {
+  font-size: 10.5px;
+  color: #64748b;
+  font-family: monospace;
+}
+
+.turno-drawer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.turno-drawer-meta-pill {
+  font-size: 10.5px;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.turno-drawer-df-pill {
+  font-size: 10px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.turno-drawer-nometa-pill {
+  font-size: 10.5px;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.turnos-drawer-footnote {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.turnos-drawer-footnote code {
+  background: #f1f5f9;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+  color: #334155;
 }
 
 .btn-link-apoyo-inline {

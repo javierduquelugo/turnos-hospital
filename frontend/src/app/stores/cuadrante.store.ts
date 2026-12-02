@@ -23,10 +23,12 @@ import { FestivosColombiaHelper } from '../festivos-colombia.helper';
 import {
   calcularMetaNominalMesEmpleado,
   calcularMetricasMesColaborador,
+  construirAtajosNumericosPaleta,
   guardarStorageSeguro,
   horasLiquidadasCelda,
   leerStorageSeguro,
   obtenerTandasBreakDeTurno,
+  ordenarTurnosEditablesPaleta,
   predicadoDescansoObligatorio,
   reglasEmpresaDeEmpleado,
   resumirHorasPeriodo,
@@ -197,6 +199,13 @@ export class CuadranteStore {
       });
 
     this.catalogos.empresasActualizadas$
+      .pipe(
+        switchMap(() => this.crearObsCuadrantesAnio(this.catalogos.anioSeleccionado())),
+        takeUntilDestroyed()
+      )
+      .subscribe();
+
+    this.catalogos.catalogoTurnosActualizado$
       .pipe(
         switchMap(() => this.crearObsCuadrantesAnio(this.catalogos.anioSeleccionado())),
         takeUntilDestroyed()
@@ -2184,90 +2193,209 @@ export class CuadranteStore {
     this.enfocarCeldaPorId(destinoEmpId, nuevoDia);
   }
 
+  private bufferTeclado = '';
+  private bufferCeldaKey = '';
+  private bufferTimer: ReturnType<typeof setTimeout> | null = null;
+  private bufferPendienteExacto: { empId: string; dia: number; codigo: string } | null = null;
+  readonly bufferTecladoEstado = signal<{ texto: string; opciones: string[] } | null>(null);
+
+  private limpiarBufferTeclado(): void {
+    if (this.bufferTimer) {
+      clearTimeout(this.bufferTimer);
+      this.bufferTimer = null;
+    }
+    this.bufferTeclado = '';
+    this.bufferCeldaKey = '';
+    this.bufferPendienteExacto = null;
+    this.bufferTecladoEstado.set(null);
+  }
+
+  private confirmarBufferPendienteSiExiste(): void {
+    const pend = this.bufferPendienteExacto;
+    if (!pend) return;
+    this.limpiarBufferTeclado();
+    this.aplicarTurnoEnCelda(pend.empId, pend.dia, pend.codigo, `Atajo de teclado (${pend.codigo})`);
+  }
+
+  private aplicarTurnoDesdeTeclado(empId: string, dia: number, codigo: string, etiquetaTecla: string): void {
+    this.aplicarTurnoEnCelda(empId, dia, codigo, `Atajo de teclado (${etiquetaTecla})`);
+    if (this.autoAvanzarAlTeclear()) {
+      this.navegarCelda(empId, dia, 0, 1);
+    }
+  }
+
   onKeyDownCelda(event: KeyboardEvent, empId: string, dia: number): void {
+    // Nunca interceptar atajos del sistema/navegador (Ctrl+C, Ctrl+V, Ctrl+Z, Ctrl+R, Alt+...)
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
     const key = event.key;
     const keyUpper = key.toUpperCase();
     if (key === 'F2') return;
 
     if (key === 'ArrowRight') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, 0, 1);
       return;
     }
     if (key === 'ArrowLeft') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, 0, -1);
       return;
     }
     if (key === 'ArrowDown') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, 1, 0);
       return;
     }
     if (key === 'ArrowUp') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, -1, 0);
       return;
     }
     if (key === 'Tab') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, 0, event.shiftKey ? -1 : 1, true);
       return;
     }
     if (key === 'Enter') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.navegarCelda(empId, dia, event.shiftKey ? -1 : 1, 0);
       return;
     }
     if (key === 'Home') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.enfocarCeldaPorId(empId, 1);
       return;
     }
     if (key === 'End') {
       event.preventDefault();
+      this.confirmarBufferPendienteSiExiste();
+      this.limpiarBufferTeclado();
       this.enfocarCeldaPorId(empId, this.diasDelMes().length);
       return;
     }
     if (key === 'Escape') {
+      this.limpiarBufferTeclado();
       this.celdaEnfocada.set(null);
       return;
     }
 
-    const mapaTeclas: Record<string, CodigoTurno> = {
-      '1': 'M8',
-      '2': 'T8',
-      '3': 'N12',
-      '4': 'D12',
-      '5': 'G24',
-      '6': 'M6',
-      '7': 'T6',
-      '8': 'N8',
-      '0': 'L',
-      M: 'M8',
-      T: 'T8',
-      N: 'N12',
-      D: 'D12',
-      G: 'G24',
-      S: 'S',
-      L: 'L',
-      C: 'COMP',
-      V: 'VAC',
-      I: 'INC',
-      DELETE: '',
-      BACKSPACE: '',
-      ' ': '',
+    if (!this.catalogos.puedeEditarCuadrante()) {
+      return;
+    }
+
+    // Borrado rápido de celda (Supr / Backspace / Espacio)
+    if (keyUpper === 'DELETE' || keyUpper === 'BACKSPACE' || key === ' ') {
+      event.preventDefault();
+      this.limpiarBufferTeclado();
+      this.aplicarTurnoDesdeTeclado(empId, dia, '', key === ' ' ? 'Espacio' : key);
+      return;
+    }
+
+    const paleta = this.listaTurnosPaleta();
+    const editables = ordenarTurnosEditablesPaleta(paleta);
+    if (editables.length === 0) return;
+
+    const celdaKey = `${empId}::${dia}`;
+    const esDigito = /^[0-9]$/.test(key);
+    const esLetra = /^[A-Z]$/.test(keyUpper) && key.length === 1;
+
+    // 1. Si no hay prefijo de letras activo en esta celda y se pulsa un dígito (0..9):
+    //    usar el atajo numérico dinámico según la paleta del servicio actual (1..9 por posición, 0 = Libre).
+    if (esDigito && (!this.bufferTeclado || this.bufferCeldaKey !== celdaKey)) {
+      const mapaNum = construirAtajosNumericosPaleta(paleta);
+      const codNum = mapaNum.porTecla[key];
+      if (codNum) {
+        event.preventDefault();
+        this.limpiarBufferTeclado();
+        this.aplicarTurnoDesdeTeclado(empId, dia, codNum, key);
+      }
+      return;
+    }
+
+    // 2. Escritura directa tipo Excel (type-ahead) sobre los códigos editables habilitados en el servicio:
+    //    acepta letras (A-Z) y dígitos que continúan un prefijo de letras (ej. M -> 8 = M8, N -> 1 -> 2 = N12, L -> E = LE).
+    if (!esLetra && !(esDigito && this.bufferTeclado && this.bufferCeldaKey === celdaKey)) {
+      return;
+    }
+
+    event.preventDefault();
+    const candidatoInicial = this.bufferCeldaKey === celdaKey ? this.bufferTeclado + keyUpper : keyUpper;
+
+    const buscarCoincidencias = (texto: string) => {
+      const exacto = editables.find((t) => t.codigo.toUpperCase() === texto) || null;
+      const prefijos = editables.filter((t) => t.codigo.toUpperCase().startsWith(texto));
+      return { exacto, prefijos };
     };
 
-    if (keyUpper in mapaTeclas || key in mapaTeclas) {
-      event.preventDefault();
-      const codigoAsignar = mapaTeclas[keyUpper] ?? mapaTeclas[key];
-      this.aplicarTurnoEnCelda(empId, dia, codigoAsignar, `Atajo de teclado (${key})`);
+    let textoActivo = candidatoInicial;
+    let { exacto, prefijos } = buscarCoincidencias(textoActivo);
 
-      if (this.autoAvanzarAlTeclear()) {
-        this.navegarCelda(empId, dia, 0, 1);
+    // Si la combinación acumulada ya no coincide, reintentar con la tecla recién pulsada sola
+    if (prefijos.length === 0 && candidatoInicial.length > 1) {
+      this.limpiarBufferTeclado();
+      if (esDigito) {
+        const codNum = construirAtajosNumericosPaleta(paleta).porTecla[key];
+        if (codNum) {
+          this.aplicarTurnoDesdeTeclado(empId, dia, codNum, key);
+        }
+        return;
       }
+      textoActivo = keyUpper;
+      ({ exacto, prefijos } = buscarCoincidencias(textoActivo));
     }
+
+    if (prefijos.length === 0) {
+      this.limpiarBufferTeclado();
+      return;
+    }
+
+    // Coincidencia única (exacta o prefijo único, ej. 'S'->S, 'C'->COMP, 'M8'->M8, 'LE'->LE): aplicar al instante
+    if (prefijos.length === 1) {
+      const cod = prefijos[0].codigo;
+      this.limpiarBufferTeclado();
+      this.aplicarTurnoDesdeTeclado(empId, dia, cod, textoActivo);
+      return;
+    }
+
+    // Múltiples coincidencias (ej. 'L' con L/LE, o 'M' con M6/M8): mantener buffer breve esperando la siguiente tecla
+    if (this.bufferTimer) {
+      clearTimeout(this.bufferTimer);
+    }
+    this.bufferTeclado = textoActivo;
+    this.bufferCeldaKey = celdaKey;
+    this.bufferPendienteExacto = exacto ? { empId, dia, codigo: exacto.codigo } : null;
+    this.bufferTecladoEstado.set({
+      texto: textoActivo,
+      opciones: prefijos.slice(0, 4).map((p) => p.codigo),
+    });
+
+    const esperaMs = exacto ? 420 : 750;
+    this.bufferTimer = setTimeout(() => {
+      if (this.bufferPendienteExacto) {
+        const pend = this.bufferPendienteExacto;
+        this.limpiarBufferTeclado();
+        this.aplicarTurnoDesdeTeclado(pend.empId, pend.dia, pend.codigo, textoActivo);
+      } else {
+        this.limpiarBufferTeclado();
+      }
+    }, esperaMs);
   }
 
   private inferirOrigenAccion(origen: string): string {
@@ -3037,6 +3165,166 @@ export class CuadranteStore {
           this.notificacion.mostrar(`⛔ ${msg}`);
         },
       });
+  }
+
+  rebalancearBreaksMes(): void {
+    if (this.catalogos.esColaborador() || !this.catalogos.puedeEditarCuadrante()) return;
+    const estado = this.estadoCuadrante();
+    if (estado === 'CERRADO_NOMINA') {
+      this.notificacion.mostrar('⛔ El cuadro de turnos está CERRADO para Nómina. Reábrelo para balancear breaks.');
+      return;
+    }
+
+    const resumen = this.resumenSimultaneidadBreaks();
+    const diasConAlerta = Object.keys(resumen.alertasPorDia)
+      .map((d) => Number(d))
+      .filter((d) => Number.isFinite(d) && d > 0)
+      .sort((a, b) => a - b);
+
+    if (diasConAlerta.length === 0) {
+      this.notificacion.mostrar('ℹ️ No hay traslapes de tandas de break en este mes.');
+      return;
+    }
+
+    const srvId = this.catalogos.servicioSeleccionadoId();
+    const anio = this.catalogos.anioSeleccionado();
+    const mes = this.catalogos.mesSeleccionado();
+    const catalogo = this.catalogos.catalogoTurnosMap();
+    const prevAsignaciones = this.asignacionesPorPeriodo();
+    const actualMap = { ...this.asignaciones() };
+    const filas = this.filasServicioCompletas();
+
+    const loteParaDb: Array<{
+      empleadoId: string;
+      dia: number;
+      codigo: string;
+      previsto?: string;
+      esRotacion?: boolean;
+      breakTandaOrden: number | null;
+      breakInicio: string | null;
+      breakFin: string | null;
+    }> = [];
+    const diasAfectados = new Set<number>();
+
+    for (const dia of diasConAlerta) {
+      const codigosConAlerta = new Set((resumen.alertasPorDia[dia] || []).map((a) => a.codigoTurno.toUpperCase()));
+      const porTurno = new Map<string, Array<{ empId: string; celda: CeldaAsignacion; fijada: boolean }>>();
+
+      for (const f of filas) {
+        const celda = actualMap[f.empleado.id]?.[dia];
+        const cod = (celda?.codigo || '').trim().toUpperCase();
+        if (!cod || !codigosConAlerta.has(cod)) continue;
+        const ejecutor = celda?.servicioEjecutorId || f.empleado.servicioBaseId;
+        if (ejecutor !== srvId) continue;
+        const cfg = catalogo[cod];
+        if (!cfg || !cfg.recesoHabilitado || cfg.esAusencia) continue;
+
+        const list = porTurno.get(cod) || [];
+        list.push({ empId: f.empleado.id, celda: celda!, fijada: Boolean(celda?.fijada) });
+        porTurno.set(cod, list);
+      }
+
+      for (const [cod, items] of porTurno.entries()) {
+        const cfg = catalogo[cod];
+        if (!cfg) continue;
+        const tandas = obtenerTandasBreakDeTurno(cfg);
+        if (tandas.length === 0) continue;
+
+        const conteos: Record<number, number> = {};
+        for (const it of items) {
+          if (it.fijada) {
+            const ord = it.celda.breakTandaOrden ?? tandas[0].orden;
+            conteos[ord] = (conteos[ord] || 0) + 1;
+          }
+        }
+
+        for (const it of items) {
+          if (it.fijada) continue;
+          const elegida = seleccionarTandaBreakEquilibrada(tandas, conteos, Math.max(0, dia - 1));
+          if (!elegida) continue;
+          conteos[elegida.orden] = (conteos[elegida.orden] || 0) + 1;
+
+          const cambioReal =
+            it.celda.breakTandaOrden !== elegida.orden ||
+            it.celda.breakInicio !== elegida.inicio ||
+            it.celda.breakFin !== elegida.fin;
+
+          if (cambioReal) {
+            const filaEmp = { ...(actualMap[it.empId] || {}) };
+            filaEmp[dia] = {
+              ...it.celda,
+              breakTandaOrden: elegida.orden,
+              breakInicio: elegida.inicio,
+              breakFin: elegida.fin,
+            };
+            actualMap[it.empId] = filaEmp;
+            diasAfectados.add(dia);
+
+            loteParaDb.push({
+              empleadoId: it.empId,
+              dia,
+              codigo: it.celda.codigo,
+              previsto: it.celda.previsto,
+              esRotacion: Boolean(it.celda.esRotacion),
+              breakTandaOrden: elegida.orden,
+              breakInicio: elegida.inicio,
+              breakFin: elegida.fin,
+            });
+          }
+        }
+      }
+    }
+
+    if (loteParaDb.length === 0) {
+      this.notificacion.mostrar(
+        'ℹ️ No es posible reducir más los traslapes con las tandas actuales (revisa celdas fijadas o amplía tandas/máximo simultáneo en Gestión de Turnos).'
+      );
+      return;
+    }
+
+    const ejecutarPersistencia = () => {
+      this.actualizarAsignacionesMesActual(actualMap);
+      this.api
+        .guardarLoteCuadrante({
+          servicioId: srvId,
+          anio,
+          mes,
+          origenAccion: 'BALANCEAR_BREAKS',
+          justificacion: `⚖️ Balanceo automático de tandas de break del mes (${diasAfectados.size} día(s), ${loteParaDb.length} asignación(es))`,
+          celdas: loteParaDb,
+        })
+        .subscribe({
+          next: () => {
+            if (this.estadoCuadrante() === 'PUBLICADO') {
+              this.cuadranteEditadoPublicado$.next();
+            }
+            this.celdaHistorialActualizada$.next({});
+            const restantes = this.resumenSimultaneidadBreaks().totalAlertas;
+            this.notificacion.mostrar(
+              restantes > 0
+                ? `⚖️ Breaks balanceados (${loteParaDb.length} celda(s) en ${diasAfectados.size} día(s)). Quedan ${restantes} traslape(s) por tope de capacidad o celdas fijadas.`
+                : `✅ Tandas de break balanceadas en todo el mes (${loteParaDb.length} celda(s) en ${diasAfectados.size} día(s)). Sin traslapes pendientes.`
+            );
+          },
+          error: (err) => {
+            this.asignacionesPorPeriodo.set(prevAsignaciones);
+            const msg = err?.error?.message || 'Error al persistir el balanceo mensual de breaks.';
+            this.notificacion.mostrar(`⛔ ${msg}`);
+          },
+        });
+    };
+
+    if (estado === 'PUBLICADO') {
+      this.notificacion.abrirConfirmacion({
+        titulo: '⚖️ Balancear breaks en cuadro publicado',
+        mensaje: `Este cuadrante ya está PUBLICADO. ¿Deseas redistribuir ${loteParaDb.length} asignación(es) de break en ${diasAfectados.size} día(s) respetando las celdas fijadas?`,
+        textoBotonConfirmar: 'Sí, Balancear',
+        onConfirmar: ejecutarPersistencia,
+      });
+      return;
+    }
+
+    ejecutarPersistencia();
   }
 
   asignarApoyoDiaCelda(

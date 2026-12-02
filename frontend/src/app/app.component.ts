@@ -369,7 +369,7 @@ export class AppComponent implements OnInit {
         catchError(() => of(null))
       ),
       this.api.getTiposTurno().pipe(
-        map((turnosDb) => this.catalogos.aplicarCatalogoTurnosDesdeDb(turnosDb)),
+        map((turnosDb) => this.catalogos.aplicarCatalogoTurnosDesdeDb(turnosDb, true)),
         catchError(() => of(null))
       ),
       this.api.getEmpleados().pipe(

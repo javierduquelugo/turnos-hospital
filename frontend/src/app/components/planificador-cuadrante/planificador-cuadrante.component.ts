@@ -1,15 +1,23 @@
-import { Component, ElementRef, EventEmitter, Input, OnDestroy, Output, ViewChild } from '@angular/core';
+import { Component, ElementRef, EventEmitter, HostListener, Input, OnDestroy, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
+  contarDiasHabilesMes,
   esCodigoAusenciaIntranet,
   esCodigoExoneracionContrato,
   formatearPorcentaje,
   hoyColombiaIso,
   obtenerHorasAmortizacionTurno,
+  r2,
   resumenNormativoPeriodo,
   SEMAFORO_BANCO_HORAS,
 } from '../../shared/liquidacion-horas';
-import { guardarStorageSeguro, leerStorageSeguro, obtenerTandasBreakDeTurno } from '../../calculo-turnos.helper';
+import { FestivosColombiaHelper } from '../../festivos-colombia.helper';
+import {
+  clasificarFamiliaTurnoPaleta,
+  construirAtajosNumericosPaleta,
+  MapaAtajosPaleta,
+  obtenerTandasBreakDeTurno,
+} from '../../calculo-turnos.helper';
 import { FormsModule } from '@angular/forms';
 import {
   CeldaAsignacion,
@@ -58,42 +66,60 @@ import {
         </div>
       </div>
 
-      <!-- CARRIL CENTRAL: PERIODO / FECHA SIEMPRE EN EL CENTRO -->
+      <!-- CARRIL CENTRAL: DÍAS HÁBILES | PERIODO / FECHA | HORAS LABORALES -->
       <div class="stepper-cluster toolbar-zone-period">
-        <div class="month-stepper month-stepper-toolbar" title="Navegar entre meses y años">
-          <button
-            type="button"
-            class="btn-nav-month"
-            aria-label="Ir al mes anterior"
-            (click)="navegarMes.emit(-1)"
-            title="Ir al mes anterior">
-            ◀
-          </button>
+        <div class="period-stepper-row">
           <span
-            class="period-compact-display"
-            [class.is-published]="estadoCuadrante === 'PUBLICADO'"
-            [class.is-locked]="estadoCuadrante === 'CERRADO_NOMINA'"
-            [attr.aria-label]="'Periodo de planificación: ' + periodoAbreviado"
-            [title]="tituloPeriodoStepper">
-            {{ periodoAbreviado }}
+            class="period-meta-pill period-meta-dh font-mono"
+            [attr.aria-label]="diasHabilesMesResumen + ' días hábiles en el mes'"
+            [title]="tooltipDiasHabilesMes">
+            <span class="pm-unit">Días hábil</span>
+            <span class="pm-val">{{ diasHabilesMesResumen }}</span>
           </span>
-          <button
-            type="button"
-            class="btn-nav-month"
-            aria-label="Ir al mes siguiente"
-            (click)="navegarMes.emit(1)"
-            title="Ir al mes siguiente">
-            ▶
-          </button>
-          @if (!esPeriodoActual) {
+
+          <div class="month-stepper month-stepper-toolbar" title="Navegar entre meses y años">
             <button
               type="button"
-              class="btn-hoy-period"
-              (click)="irAMesActual.emit()"
-              title="Volver al mes y año actual">
-              Hoy
+              class="btn-nav-month"
+              aria-label="Ir al mes anterior"
+              (click)="navegarMes.emit(-1)"
+              title="Ir al mes anterior">
+              ◀
             </button>
-          }
+            <span
+              class="period-compact-display"
+              [class.is-published]="estadoCuadrante === 'PUBLICADO'"
+              [class.is-locked]="estadoCuadrante === 'CERRADO_NOMINA'"
+              [attr.aria-label]="'Periodo de planificación: ' + periodoAbreviado"
+              [title]="tituloPeriodoStepper">
+              {{ periodoAbreviado }}
+            </span>
+            <button
+              type="button"
+              class="btn-nav-month"
+              aria-label="Ir al mes siguiente"
+              (click)="navegarMes.emit(1)"
+              title="Ir al mes siguiente">
+              ▶
+            </button>
+            @if (!esPeriodoActual) {
+              <button
+                type="button"
+                class="btn-hoy-period"
+                (click)="irAMesActual.emit()"
+                title="Volver al mes y año actual">
+                Hoy
+              </button>
+            }
+          </div>
+
+          <span
+            class="period-meta-pill period-meta-horas font-mono"
+            [attr.aria-label]="horasLaboralesPredominanteResumen.horas + ' horas laborales del mes'"
+            [title]="tooltipHorasLaboralesMes">
+            <span class="pm-unit">Horas labor</span>
+            <span class="pm-val">{{ horasLaboralesPredominanteResumen.horas }}h</span>
+          </span>
         </div>
         @if (estadoCuadrante === 'PUBLICADO') {
           <span class="stepper-pill-status pill-published">Publicado</span>
@@ -112,14 +138,6 @@ import {
             (click)="ejecutarAutocompletarHuecos.emit()"
             title="Autocompletar turnos faltantes respetando descansos y normativa colombiana">
             ✨ Auto
-          </button>
-
-          <button
-            type="button"
-            class="btn-tool btn-tool-apoyo"
-            (click)="abrirModalRotacion.emit()"
-            title="Solicitar o traer personal de apoyo homólogo de otros servicios">
-            🔄 Apoyo
           </button>
 
           <button
@@ -215,7 +233,7 @@ import {
                   [attr.aria-pressed]="turnoPincelActivo === 'POINTER'"
                   [class.selected]="turnoPincelActivo === 'POINTER'"
                   (click)="seleccionarPincel.emit('POINTER')"
-                  title="Puntero: Navegar e inspeccionar celdas (Usa teclado 1-8, M, T, N, etc.)">
+                  title="Puntero: Navegar e inspeccionar celdas (Usa teclas 1–9, 0 = Libre o escribe el código del turno)">
                   <span class="chip-code">👆</span>
                 </button>
 
@@ -335,6 +353,16 @@ import {
               title="Cambiar a vista extendida con descripción y franja horaria de cada turno">
               ↓ Vista extendida
             </button>
+            <button
+              type="button"
+              class="btn-shortcuts-help"
+              [class.active]="mostrarGuiaAtajos"
+              [attr.aria-expanded]="mostrarGuiaAtajos"
+              aria-label="Ver guía de atajos de teclado"
+              (click)="alternarGuiaAtajos()"
+              title="Ver guía de atajos de teclado de este servicio">
+              ⌨️
+            </button>
             <div class="undo-redo-cluster">
               <button
                 type="button"
@@ -369,9 +397,8 @@ import {
               [class.selected]="turnoPincelActivo === 'POINTER'"
               [attr.aria-pressed]="turnoPincelActivo === 'POINTER'"
               (click)="seleccionarPincel.emit('POINTER')"
-              title="Puntero: Navegar e inspeccionar celdas">
+              title="Puntero: Navegar e inspeccionar celdas (Teclas 1–9, 0 = Libre o escribe el código del turno)">
               <span class="detail-tool-title">👆 Puntero</span>
-              <span class="detail-tool-sub">Seleccionar</span>
             </button>
             <button
               type="button"
@@ -381,22 +408,21 @@ import {
               draggable="true"
               (dragstart)="onDragStartPaleta('', $event)"
               (click)="seleccionarPincel.emit('')"
-              title="Borrador: Limpiar turno asignado (Supr / Delete)">
-              <span class="detail-tool-title">🧽 Borrador</span>
-              <span class="detail-tool-sub">Limpiar · Supr</span>
+              title="Borrador: Limpiar turno asignado (Supr / Espacio)">
+              <span class="detail-tool-title">🧽 Borrar</span>
             </button>
           </div>
 
           <div class="palette-detail-groups">
             @if (turnosDiurnos.length > 0) {
-              <div class="detail-family-group group-diurno">
-                <span class="detail-family-label tag-diurno">☀️ Diurnos</span>
+              <div class="detail-family-group group-diurno" aria-label="Turnos diurnos">
                 <div class="detail-cards-wrap">
                   @for (t of turnosDiurnos; track t.codigo) {
                     <button
                       type="button"
                       class="shift-detail-card"
                       [class.selected]="turnoPincelActivo === t.codigo"
+                      [class.has-key-hint]="obtenerAtajoTurno(t.codigo) !== null"
                       [attr.aria-pressed]="turnoPincelActivo === t.codigo"
                       [style.background-color]="mezclarConBlanco(t.bgHex, 0.48, '#f8fafc')"
                       [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')"
@@ -404,17 +430,20 @@ import {
                       (dragstart)="onDragStartPaleta(t.codigo, $event)"
                       (click)="seleccionarPincel.emit(t.codigo)"
                       [title]="construirTooltipPaleta(t)">
-                      <div class="detail-card-top">
-                        <span
-                          class="detail-code-badge"
-                          [style.background-color]="t.bgHex"
-                          [style.color]="t.textHex"
-                          [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.48, '#64748b')">
-                          {{ t.codigo }}
-                        </span>
+                      <span
+                        class="detail-code-badge"
+                        [style.background-color]="t.bgHex"
+                        [style.color]="t.textHex"
+                        [style.border-right-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')">
+                        {{ t.codigo }}
+                      </span>
+                      <span class="detail-card-body">
                         <span class="detail-name">{{ t.nombre }}</span>
-                      </div>
-                      <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                        <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                      </span>
+                      @if (obtenerAtajoTurno(t.codigo); as atajo) {
+                        <kbd class="detail-key-hint" [attr.aria-label]="'Atajo tecla ' + atajo">{{ atajo }}</kbd>
+                      }
                     </button>
                   }
                 </div>
@@ -422,14 +451,14 @@ import {
             }
 
             @if (turnosGuardiasNoches.length > 0) {
-              <div class="detail-family-group group-guardia">
-                <span class="detail-family-label tag-guardia">🌙 Guardias & Noches</span>
+              <div class="detail-family-group group-guardia" aria-label="Guardias y noches">
                 <div class="detail-cards-wrap">
                   @for (t of turnosGuardiasNoches; track t.codigo) {
                     <button
                       type="button"
                       class="shift-detail-card is-heavy"
                       [class.selected]="turnoPincelActivo === t.codigo"
+                      [class.has-key-hint]="obtenerAtajoTurno(t.codigo) !== null"
                       [attr.aria-pressed]="turnoPincelActivo === t.codigo"
                       [style.background-color]="mezclarConBlanco(t.bgHex, 0.48, '#f8fafc')"
                       [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')"
@@ -437,17 +466,20 @@ import {
                       (dragstart)="onDragStartPaleta(t.codigo, $event)"
                       (click)="seleccionarPincel.emit(t.codigo)"
                       [title]="construirTooltipPaleta(t)">
-                      <div class="detail-card-top">
-                        <span
-                          class="detail-code-badge"
-                          [style.background-color]="t.bgHex"
-                          [style.color]="t.textHex"
-                          [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.48, '#64748b')">
-                          {{ t.codigo }}
-                        </span>
+                      <span
+                        class="detail-code-badge"
+                        [style.background-color]="t.bgHex"
+                        [style.color]="t.textHex"
+                        [style.border-right-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')">
+                        {{ t.codigo }}
+                      </span>
+                      <span class="detail-card-body">
                         <span class="detail-name">{{ t.nombre }}</span>
-                      </div>
-                      <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                        <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                      </span>
+                      @if (obtenerAtajoTurno(t.codigo); as atajo) {
+                        <kbd class="detail-key-hint" [attr.aria-label]="'Atajo tecla ' + atajo">{{ atajo }}</kbd>
+                      }
                     </button>
                   }
                 </div>
@@ -455,14 +487,14 @@ import {
             }
 
             @if (turnosDescansos.length > 0) {
-              <div class="detail-family-group group-descanso">
-                <span class="detail-family-label tag-descanso">☕ Descansos y Banco</span>
+              <div class="detail-family-group group-descanso" aria-label="Descansos y banco de horas">
                 <div class="detail-cards-wrap">
                   @for (t of turnosDescansos; track t.codigo) {
                     <button
                       type="button"
                       class="shift-detail-card"
                       [class.selected]="turnoPincelActivo === t.codigo"
+                      [class.has-key-hint]="obtenerAtajoTurno(t.codigo) !== null"
                       [attr.aria-pressed]="turnoPincelActivo === t.codigo"
                       [style.background-color]="mezclarConBlanco(t.bgHex, 0.48, '#f8fafc')"
                       [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')"
@@ -470,17 +502,20 @@ import {
                       (dragstart)="onDragStartPaleta(t.codigo, $event)"
                       (click)="seleccionarPincel.emit(t.codigo)"
                       [title]="construirTooltipPaleta(t)">
-                      <div class="detail-card-top">
-                        <span
-                          class="detail-code-badge"
-                          [style.background-color]="t.bgHex"
-                          [style.color]="t.textHex"
-                          [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.48, '#64748b')">
-                          {{ t.codigo }}
-                        </span>
+                      <span
+                        class="detail-code-badge"
+                        [style.background-color]="t.bgHex"
+                        [style.color]="t.textHex"
+                        [style.border-right-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')">
+                        {{ t.codigo }}
+                      </span>
+                      <span class="detail-card-body">
                         <span class="detail-name">{{ t.nombre }}</span>
-                      </div>
-                      <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                        <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
+                      </span>
+                      @if (obtenerAtajoTurno(t.codigo); as atajo) {
+                        <kbd class="detail-key-hint" [attr.aria-label]="'Atajo tecla ' + atajo">{{ atajo }}</kbd>
+                      }
                     </button>
                   }
                 </div>
@@ -488,27 +523,20 @@ import {
             }
 
             @if (turnosAusencias.length > 0) {
-              <div class="detail-family-group group-ausencia">
-                <span class="detail-family-label tag-ausencia">🔒 Novedades Intranet (Solo Lectura)</span>
-                <div class="detail-cards-wrap">
+              <div
+                class="detail-family-group group-ausencia"
+                title="Novedades oficiales sincronizadas desde Intranet (Solo lectura)">
+                <span class="ausencia-lock-icon" aria-hidden="true">🔒</span>
+                <div class="detail-cards-wrap ausencia-mini-wrap">
                   @for (t of turnosAusencias; track t.codigo) {
-                    <div
-                      class="shift-detail-card is-readonly-ausencia"
-                      [style.background-color]="mezclarConBlanco(t.bgHex, 0.48, '#f8fafc')"
+                    <span
+                      class="ausencia-mini-badge is-readonly-ausencia"
+                      [style.background-color]="t.bgHex"
+                      [style.color]="t.textHex"
                       [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.45, '#94a3b8')"
                       [title]="construirTooltipPaleta(t)">
-                      <div class="detail-card-top">
-                        <span
-                          class="detail-code-badge"
-                          [style.background-color]="t.bgHex"
-                          [style.color]="t.textHex"
-                          [style.border-color]="mezclarColores(t.borderHex, t.textHex, 0.48, '#64748b')">
-                          {{ t.codigo }}
-                        </span>
-                        <span class="detail-name">{{ t.nombre }}</span>
-                      </div>
-                      <span class="detail-schedule">{{ obtenerSubtextoHorarioPaleta(t) }}</span>
-                    </div>
+                      {{ t.codigo }}
+                    </span>
                   }
                 </div>
               </div>
@@ -524,25 +552,107 @@ import {
               title="Volver a la paleta compacta de 1 fila">
               ↑ Vista compacta
             </button>
-            <div class="undo-redo-cluster">
+            <div class="palette-detail-actions-row">
               <button
                 type="button"
-                aria-label="Deshacer último cambio"
-                class="btn-undo-action"
-                (click)="deshacerUltimaAccion.emit()"
-                [disabled]="pilaDeshacer.length === 0"
-                title="Deshacer último cambio (Ctrl + Z)">
-                ↩️
+                class="btn-shortcuts-help"
+                [class.active]="mostrarGuiaAtajos"
+                [attr.aria-expanded]="mostrarGuiaAtajos"
+                aria-label="Ver guía de atajos de teclado"
+                (click)="alternarGuiaAtajos()"
+                title="Ver guía de atajos de teclado de este servicio">
+                ⌨️
               </button>
-              <button
-                type="button"
-                aria-label="Rehacer cambio revertido"
-                class="btn-undo-action"
-                (click)="rehacerUltimaAccion.emit()"
-                [disabled]="pilaRehacer.length === 0"
-                title="Rehacer cambio revertido (Ctrl + Y)">
-                ↪️
-              </button>
+              <div class="undo-redo-cluster">
+                <button
+                  type="button"
+                  aria-label="Deshacer último cambio"
+                  class="btn-undo-action"
+                  (click)="deshacerUltimaAccion.emit()"
+                  [disabled]="pilaDeshacer.length === 0"
+                  title="Deshacer último cambio (Ctrl + Z)">
+                  ↩️
+                </button>
+                <button
+                  type="button"
+                  aria-label="Rehacer cambio revertido"
+                  class="btn-undo-action"
+                  (click)="rehacerUltimaAccion.emit()"
+                  [disabled]="pilaRehacer.length === 0"
+                  title="Rehacer cambio revertido (Ctrl + Y)">
+                  ↪️
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (mostrarGuiaAtajos) {
+        <div class="shortcuts-guide-backdrop" (click)="cerrarGuiaAtajos()" aria-hidden="true"></div>
+        <div class="shortcuts-guide-popover" role="dialog" aria-label="Guía de atajos de teclado">
+          <div class="sg-header">
+            <div class="sg-title-group">
+              <span aria-hidden="true">⌨️</span>
+              <strong>Atajos de teclado</strong>
+              @if (servicioActual) {
+                <span class="sg-service-pill">{{ servicioActual.codigo }}</span>
+              }
+            </div>
+            <button
+              type="button"
+              class="sg-close-btn"
+              aria-label="Cerrar guía de atajos"
+              (click)="cerrarGuiaAtajos()">
+              ✕
+            </button>
+          </div>
+
+          <div class="sg-section">
+            <div class="sg-section-title">Teclas numéricas de este servicio (orden de la paleta)</div>
+            @if (mapaAtajosPaleta.items.length > 0) {
+              <div class="sg-shifts-grid">
+                @for (item of mapaAtajosPaleta.items; track item.tecla) {
+                  <div class="sg-shift-item">
+                    <kbd class="sg-kbd">{{ item.tecla }}</kbd>
+                    <span
+                      class="sg-shift-code"
+                      [style.background-color]="item.bgHex"
+                      [style.color]="item.textHex"
+                      [style.border-color]="item.borderHex">
+                      {{ item.codigo }}
+                    </span>
+                    <span class="sg-shift-name" [title]="item.nombre">{{ item.nombre }}</span>
+                  </div>
+                }
+              </div>
+            } @else {
+              <div class="sg-empty">No hay turnos editables habilitados en este servicio.</div>
+            }
+          </div>
+
+          <div class="sg-section sg-typeahead-note">
+            <div class="sg-section-title">Escritura directa por código (tipo Excel)</div>
+            <p>
+              Con una celda seleccionada, escribe directamente cualquier código habilitado
+              (ej. <kbd class="sg-kbd-inline">M8</kbd>, <kbd class="sg-kbd-inline">N12</kbd>,
+              <kbd class="sg-kbd-inline">LE</kbd>, <kbd class="sg-kbd-inline">S</kbd>,
+              <kbd class="sg-kbd-inline">L</kbd>). Si solo hay una coincidencia se aplica al instante; si hay varias,
+              continúa escribiendo o confirma con <kbd class="sg-kbd-inline">Enter</kbd>.
+            </p>
+          </div>
+
+          <div class="sg-section">
+            <div class="sg-section-title">Navegación y edición</div>
+            <div class="sg-nav-grid">
+              <div class="sg-nav-item"><kbd class="sg-kbd">↑↓←→</kbd><span>Mover celda</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Tab</kbd> / <kbd class="sg-kbd">Enter</kbd><span>Siguiente día / fila</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Inicio</kbd> / <kbd class="sg-kbd">Fin</kbd><span>Día 1 / último día</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Supr</kbd> / <kbd class="sg-kbd">Espacio</kbd><span>Borrar turno</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">F2</kbd><span>Inspector de celda</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Esc</kbd><span>Quitar selección</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Ctrl+Z</kbd> / <kbd class="sg-kbd">Ctrl+Y</kbd><span>Deshacer / Rehacer</span></div>
+              <div class="sg-nav-item"><kbd class="sg-kbd">Ctrl</kbd>+Arrastrar<span>Clonar celda</span></div>
             </div>
           </div>
         </div>
@@ -583,6 +693,18 @@ import {
         📋 <span>Clonando turno: <strong>{{ turnoClonandoConCtrl || 'Vacío (Borrador)' }}</strong></span>
       </div>
     }
+    @if (bufferTecladoEstado) {
+      <div class="floating-typeahead-badge" role="status" aria-live="polite">
+        <span aria-hidden="true">⌨️</span>
+        <span>Escribiendo <kbd>{{ bufferTecladoEstado.texto }}</kbd></span>
+        <span class="typeahead-sep">→</span>
+        <span class="typeahead-options">
+          @for (op of bufferTecladoEstado.opciones; track op) {
+            <span class="typeahead-option-chip">{{ op }}</span>
+          }
+        </span>
+      </div>
+    }
 
     <div
       #gridContainer
@@ -597,7 +719,26 @@ import {
       <table class="schedule-matrix">
         <thead>
           <tr>
-            <th class="col-sticky-emp">Colaborador</th>
+            <th class="col-sticky-emp">
+              <div class="col-emp-header">
+                <span>Colaborador</span>
+                @if (estadoCuadrante !== 'CERRADO_NOMINA') {
+                  <button
+                    type="button"
+                    class="btn-apoyo-header-icon"
+                    aria-label="Traer personal de apoyo de otros servicios"
+                    (click)="abrirModalRotacion.emit()"
+                    title="Solicitar o traer personal de apoyo homólogo de otros servicios">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                      <circle cx="8.5" cy="7" r="4"/>
+                      <line x1="20" y1="8" x2="20" y2="14"/>
+                      <line x1="23" y1="11" x2="17" y2="11"/>
+                    </svg>
+                  </button>
+                }
+              </div>
+            </th>
             <th class="col-meta-efectiva" title="Meta Mensual Efectiva (Horas contratadas del mes descontando días hábiles exonerados por vacaciones, incapacidades o licencias)">Meta<br>Efec.</th>
             <th class="col-empalme" title="Último turno del mes anterior (Protección de Empalme)">Emp.<br>Ant</th>
             @for (d of diasDelMes; track d.dia) {
@@ -637,9 +778,7 @@ import {
               <!-- Info del Empleado (una sola línea) -->
               <td class="col-sticky-emp" [title]="fila.empleado.nombre + ' • ' + fila.empleado.categoria + ' (' + (fila.horasSemanalesAplicadas ?? 42) + 'h/sem)'">
                 <div class="emp-cell">
-                  <div class="emp-avatar" [attr.data-cat]="fila.empleado.categoria">
-                    {{ obtenerIniciales(fila.empleado.nombre) }}
-                  </div>
+                  <span class="emp-index">{{ $index + 1 }}</span>
                   <span class="emp-name">{{ fila.empleado.nombre }}</span>
                   @if (fila.esPersonalRotado) {
                     <span
@@ -706,6 +845,9 @@ import {
                   (drop)="onCeldaDrop($event, fila.empleado.id, d.dia)"
                   (keydown)="onCeldaKeyDown($event, fila.empleado.id, d.dia)"
                   [title]="construirTooltipCelda(fila.empleado, d, celda, conflictos)">
+                  @if (brkInfo?.enAlerta) {
+                    <span class="break-overlap-corner" aria-hidden="true"></span>
+                  }
 
                   <div
                     class="cell-inner"
@@ -730,14 +872,6 @@ import {
                       }
                     } @else {
                       <span class="cell-code">{{ celda?.codigo || '' }}</span>
-                      @if (brkInfo && brkInfo.mostrarBadge) {
-                        <span
-                          class="break-mini-tag"
-                          [class.is-overlap]="brkInfo.enAlerta"
-                          [title]="'Break ' + brkInfo.etiqueta + ': ' + brkInfo.inicio + '–' + brkInfo.fin + ' (' + brkInfo.asignados + '/' + brkInfo.maxSimultaneos + ' máx.)'">
-                          {{ brkInfo.etiqueta }}
-                        </span>
-                      }
                       @if (esCeldaBloqueada(celda?.codigo, cfg)) {
                         <span class="lock-mini-tag" title="Bloqueado por novedad oficial Intranet">🔒</span>
                       } @else if (celda?.fijada) {
@@ -856,11 +990,14 @@ import {
                     </span>
                   }
                   @if ((resumenSimultaneidadBreaks?.totalAlertas ?? 0) > 0) {
-                    <span
+                    <button
+                      type="button"
                       class="cov-kpi-pill kpi-break-alerta"
-                      [title]="construirTooltipAlertasBreaks()">
+                      [disabled]="estadoCuadrante === 'CERRADO_NOMINA'"
+                      (click)="rebalancearBreaksMes.emit()"
+                      [title]="construirTooltipAlertasBreaks() + (estadoCuadrante !== 'CERRADO_NOMINA' ? '\n\n⚖️ Clic para balancear automáticamente los traslapes del mes' : '')">
                       ⚠️ {{ resumenSimultaneidadBreaks?.totalAlertas }} traslape(s) break
-                    </span>
+                    </button>
                   }
                 </div>
               </div>
@@ -929,8 +1066,8 @@ import {
 export class PlanificadorCuadranteComponent implements OnDestroy {
   @ViewChild('gridContainer') gridContainerRef?: ElementRef<HTMLDivElement>;
 
-  private readonly storageKeyPaletaDetallada = 'rafa_turnos_paleta_detallada';
-  paletaDetallada = leerStorageSeguro<boolean>(this.storageKeyPaletaDetallada, false);
+  paletaDetallada = true;
+  mostrarGuiaAtajos = false;
 
   private autoScrollAnimationId: number | null = null;
   private autoScrollVelocidadY = 0;
@@ -956,6 +1093,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
   @Input() clonandoConCtrl = false;
   @Input() turnoClonandoConCtrl: string | null = null;
   @Input() teclaCtrlPresionada = false;
+  @Input() bufferTecladoEstado: { texto: string; opciones: string[] } | null = null;
   @Input() diasDelMes: DiaColumna[] = [];
   @Input() celdaEnfocada: { empId: string; dia: number } | null = null;
   @Input() filasCuadrante: any[] = [];
@@ -995,6 +1133,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
     clientY: number;
   }>();
   @Output() abrirInspectorCelda = new EventEmitter<{ empId: string; dia: number }>();
+  @Output() rebalancearBreaksMes = new EventEmitter<void>();
 
   celdaHovered: { empId: string; dia: number } | null = null;
 
@@ -1012,9 +1151,112 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
     return base;
   }
 
+  get diasHabilesMesResumen(): number {
+    const filaConDh = (this.filasCuadrante || []).find((f) => Number.isFinite(Number(f?.diasHabilesMes)));
+    if (filaConDh) {
+      return Number(filaConDh.diasHabilesMes);
+    }
+    if (Array.isArray(this.diasDelMes) && this.diasDelMes.length > 0) {
+      return this.diasDelMes.filter((d) => !d.esDomingo && !d.festivo).length;
+    }
+    return contarDiasHabilesMes(
+      this.anioSeleccionado,
+      this.mesSeleccionado,
+      (iso) => Boolean(FestivosColombiaHelper.esFestivo(iso))
+    ).diasHabilesMes;
+  }
+
+  get tooltipDiasHabilesMes(): string {
+    const dh = this.diasHabilesMesResumen;
+    const nombreMes = NOMBRES_MESES[this.mesSeleccionado] || String(this.mesSeleccionado);
+    return `${dh} días hábiles en ${nombreMes} ${this.anioSeleccionado} (Lun–Sáb excluyendo domingos y festivos)`;
+  }
+
+  get horasLaboralesPredominanteResumen(): {
+    horas: number;
+    horasSemanales: number;
+    empresaLabel: string;
+    desglose: Array<{ label: string; horas: number; horasSemanales: number; conteo: number }>;
+  } {
+    const dh = this.diasHabilesMesResumen;
+    const filas = this.filasCuadrante || [];
+    if (filas.length > 0) {
+      const grupos = new Map<
+        string,
+        { label: string; horas: number; horasSemanales: number; conteo: number }
+      >();
+      for (const f of filas) {
+        const hSem = Number(f.horasSemanalesAplicadas ?? f.empleado?.horasSemanalesAplicadas ?? 42);
+        const horasNom = r2(
+          Number(f.horasContratadasNominales ?? f.empleado?.horasContratoMes ?? (dh * hSem) / 6)
+        );
+        const key = `${hSem}::${horasNom}`;
+        const label = f.empresaNombre || f.empresaCodigo || `${hSem}h/sem`;
+        const prev = grupos.get(key);
+        if (prev) {
+          prev.conteo++;
+        } else {
+          grupos.set(key, { label, horas: horasNom, horasSemanales: hSem, conteo: 1 });
+        }
+      }
+      const ordenados = Array.from(grupos.values()).sort((a, b) => b.conteo - a.conteo);
+      if (ordenados.length > 0) {
+        const top = ordenados[0];
+        return {
+          horas: top.horas,
+          horasSemanales: top.horasSemanales,
+          empresaLabel: top.label,
+          desglose: ordenados,
+        };
+      }
+    }
+
+    const hSemFallback = this.normativa.jornadaSemanalHoras || 42;
+    const horasFallback = r2((dh * hSemFallback) / 6);
+    return {
+      horas: horasFallback,
+      horasSemanales: hSemFallback,
+      empresaLabel: `${hSemFallback}h/sem`,
+      desglose: [],
+    };
+  }
+
+  get tooltipHorasLaboralesMes(): string {
+    const info = this.horasLaboralesPredominanteResumen;
+    const dh = this.diasHabilesMesResumen;
+    const base = `Horas laborales del mes: ${info.horas}h (${dh} D.H. · régimen ${info.horasSemanales}h/sem)`;
+    if (info.desglose.length <= 1) return base;
+    const lineas = info.desglose.map(
+      (g, i) => `• ${g.label} (${g.horasSemanales}h/sem): ${g.horas}h (${g.conteo} colab.${i === 0 ? ', predominante' : ''})`
+    );
+    return `${base}\n${lineas.join('\n')}`;
+  }
+
   alternarPaletaDetallada(): void {
     this.paletaDetallada = !this.paletaDetallada;
-    guardarStorageSeguro(this.storageKeyPaletaDetallada, this.paletaDetallada);
+  }
+
+  alternarGuiaAtajos(): void {
+    this.mostrarGuiaAtajos = !this.mostrarGuiaAtajos;
+  }
+
+  cerrarGuiaAtajos(): void {
+    this.mostrarGuiaAtajos = false;
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeDocument(): void {
+    if (this.mostrarGuiaAtajos) {
+      this.mostrarGuiaAtajos = false;
+    }
+  }
+
+  get mapaAtajosPaleta(): MapaAtajosPaleta {
+    return construirAtajosNumericosPaleta(this.listaTurnosPaleta);
+  }
+
+  obtenerAtajoTurno(codigo: string): string | null {
+    return this.mapaAtajosPaleta.porCodigo[(codigo || '').toUpperCase()] ?? null;
   }
 
   mezclarColores(
@@ -1333,27 +1575,11 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
   }
 
   clasificarFamilia(t: TipoTurnoConfig): 'DIURNO' | 'GUARDIA_NOCHE' | 'DESCANSO' | 'AUSENCIA' {
-    if (t.esAusencia || esCodigoAusenciaIntranet(t.codigo)) {
-      return 'AUSENCIA';
-    }
-    if (
-      ['L', 'S', 'COMP', 'DISP', 'FAM'].includes((t.codigo || '').toUpperCase()) ||
-      (t.horasOrdinarias === 0 && !t.esAusencia)
-    ) {
-      return 'DESCANSO';
-    }
-    if (
-      t.esNocturnoPesado ||
-      (t.horasNocturnas || 0) >= 6 ||
-      (t.horasOrdinarias || 0) >= 12 ||
-      ['N8', 'N12', 'G24', 'D12', 'G12'].includes((t.codigo || '').toUpperCase())
-    ) {
-      return 'GUARDIA_NOCHE';
-    }
-    return 'DIURNO';
+    return clasificarFamiliaTurnoPaleta(t);
   }
 
   construirTooltipPaleta(t: TipoTurnoConfig): string {
+    const esAusencia = t.esAusencia || esCodigoAusenciaIntranet(t.codigo);
     const partes: string[] = [`${t.codigo} • ${t.nombre} (${t.horario})`];
     if (t.horasOrdinarias > 0) {
       partes.push(`${t.horasOrdinarias}h ordinarias`);
@@ -1366,7 +1592,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       } else if (t.minutosAlmuerzo && t.minutosAlmuerzo > 0) {
         partes.push(`${t.minutosAlmuerzo}m almuerzo`);
       }
-    } else if (t.esAusencia || esCodigoAusenciaIntranet(t.codigo)) {
+    } else if (esAusencia) {
       partes.push('🔒 Novedad Oficial Intranet (Solo lectura · Sincronizado por RRHH)');
     } else if (t.descuentaBancoHoras) {
       partes.push(`Amortiza ${obtenerHorasAmortizacionTurno(t)}h Banco de Horas`);
@@ -1374,6 +1600,14 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
       partes.push('📉 Prorratea 1 día hábil de la meta mensual');
     } else {
       partes.push('Descanso no laborado');
+    }
+    if (!esAusencia) {
+      const atajo = this.obtenerAtajoTurno(t.codigo);
+      partes.push(
+        atajo
+          ? `⌨️ Tecla [${atajo}] o escribir "${t.codigo}"`
+          : `⌨️ Escribir "${t.codigo}"`,
+      );
     }
     return partes.join(' | ');
   }
@@ -1508,55 +1742,59 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
     celda?: CeldaAsignacion,
     conflictos?: InfraccionNormativa[] | InfraccionNormativa
   ): string {
-    const partes: string[] = [`${emp.nombre} • ${emp.categoria} • Día ${d.dia}`];
-    if (d.festivo) partes.push(`🇨🇴 Festivo: ${d.festivo.nombre}`);
-    if (this.esTurnoOtroServicio(celda)) {
+    const encabezado = d.festivo
+      ? `${emp.nombre} · Día ${d.dia} · 🇨🇴 ${d.festivo.nombre}`
+      : `${emp.nombre} · Día ${d.dia}`;
+    const partes: string[] = [encabezado];
+    const esEspejo = this.esTurnoOtroServicio(celda);
+    const extras: string[] = [];
+
+    if (esEspejo) {
       const nomSrv = this.obtenerNombreServicio(celda?.servicioEjecutorId);
       const codSrv = this.obtenerCodigoServicio(celda?.servicioEjecutorId);
-      const cfg = celda?.codigo ? this.catalogoTurnosMap[celda.codigo] : undefined;
-      partes.push(
-        `📍 ROTACIÓN ACTIVA EN: ${nomSrv} (${codSrv}) — Turno ${celda?.codigo}${cfg ? ' (' + cfg.horario + ')' : ''}`
-      );
-      partes.push(
-        `🔒 Celda Espejo bloqueada en este servicio • Suma a sus horas de contrato, pero NO suma a la cobertura local de ${this.servicioActual?.nombre || 'este servicio'}.`
-      );
+      partes.push(`📍 ${celda?.codigo} en ${nomSrv} (${codSrv}) · Solo lectura`);
     } else if (celda?.codigo) {
       const cfg = this.catalogoTurnosMap[celda.codigo];
       if (cfg) {
-        const fam = this.clasificarFamilia(cfg);
-        const famTag =
-          fam === 'GUARDIA_NOCHE'
-            ? '🌙 Guardia / Noche'
-            : fam === 'DIURNO'
-              ? '☀️ Diurno'
-              : fam === 'DESCANSO'
-                ? '☕ Descanso / Banco'
-                : '🔒 Novedad Oficial';
-        partes.push(`${famTag}: ${cfg.nombre} (${cfg.horario})`);
+        const tieneHorario =
+          cfg.horasOrdinarias > 0 &&
+          !cfg.esAusencia &&
+          Boolean(cfg.horario && cfg.horario !== '00:00 - 00:00');
+        partes.push(
+          tieneHorario
+            ? `${cfg.codigo} · ${cfg.nombre} (${cfg.horario.replace(/\s*-\s*/g, '–')})`
+            : `${cfg.codigo} · ${cfg.nombre}`
+        );
+      } else {
+        partes.push(celda.codigo);
       }
-      if (celda.esRotacion && celda.codigo !== 'L') {
-        partes.push(`🔄 Turno de apoyo ejecutado en ${this.servicioActual?.nombre || 'este servicio'}`);
-      }
+
       const brkInfo = this.obtenerInfoBreakCelda(d.dia, celda, cfg);
       if (brkInfo) {
-        const modoTxt = brkInfo.remunerado ? 'Pagado' : 'No computable (Art. 167 CST)';
-        partes.push(
-          `🍽️ Break ${brkInfo.etiqueta}: ${brkInfo.inicio}–${brkInfo.fin} · ${modoTxt} (${brkInfo.asignados}/${brkInfo.maxSimultaneos} simult.)`
+        extras.push(
+          brkInfo.enAlerta
+            ? `🍽️ ${brkInfo.etiqueta} ${brkInfo.inicio}–${brkInfo.fin} · ⚠️ Traslape ${brkInfo.asignados}/${brkInfo.maxSimultaneos}`
+            : `🍽️ ${brkInfo.etiqueta} ${brkInfo.inicio}–${brkInfo.fin}`
         );
-        if (brkInfo.enAlerta) {
-          partes.push(
-            `⚠️ TRASLAPE BREAK: Supera máximo simultáneo (${brkInfo.asignados} de ${brkInfo.maxSimultaneos})`
-          );
-        }
+      }
+      if (celda.fijada) {
+        extras.push('📌 Fijada');
+      }
+      if (celda.esRotacion && celda.codigo !== 'L') {
+        extras.push('🔄 Apoyo');
       }
     } else {
-      partes.push('Sin turno asignado');
+      partes.push('Sin turno');
+      if (celda?.fijada) {
+        extras.push('📌 Fijada');
+      }
     }
-    if (celda?.fijada) {
-      partes.push('📌 Celda fijada: protegida contra autocompletar, limpiar, pintado accidental y permutas.');
+
+    if (extras.length > 0) {
+      partes.push(extras.join(' · '));
     }
     if (celda?.nota) {
-      partes.push(`💬 Nota: ${celda.nota}`);
+      partes.push(`💬 ${celda.nota}`);
     }
     const listaConflictos = Array.isArray(conflictos)
       ? conflictos
@@ -1564,7 +1802,7 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
         ? [conflictos]
         : [];
     for (const c of listaConflictos) {
-      partes.push(`⚠️ ALERTA: ${c.mensaje}`);
+      partes.push(`⚠️ ${c.mensaje}`);
     }
     return partes.join('\n');
   }

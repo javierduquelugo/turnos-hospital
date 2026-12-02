@@ -29,10 +29,12 @@ import {
   esDomingo,
   esTurnoProrrateable,
   evaluarJornadaSemanalPeriodo,
+  generarTandasEscalonadasDefault,
   hoyColombiaIso,
   ItemPeriodo,
   liquidarPeriodo,
   liquidarTurno,
+  normalizarTandasBreak,
   obtenerHorasAmortizacionTurno,
   PLANTILLA_CST_LEY_2466,
   PLANTILLA_DECRETO_1042,
@@ -44,6 +46,7 @@ import {
   recargosVigentes,
   ReglasEmpresaContrato,
   resumenNormativoPeriodo,
+  seleccionarTandaBreakEquilibrada,
   SEMAFORO_BANCO_HORAS,
   sumarDiasIso,
   TandaBreakTurno,
@@ -355,7 +358,175 @@ export class LiquidacionService implements OnModuleInit {
     return res;
   }
 
-  async recalcularPorTipoTurno(tipoTurnoId: string): Promise<{ evaluadas: number; actualizadas: number }> {
+  /**
+   * Sincroniza y rebalancea las tandas de break en asignaciones de cuadrantes abiertos tras editar un `TipoTurno`:
+   * - `CERRADO_NOMINA`: intocable.
+   * - `BORRADOR`: si se desactivó el break lo limpia; si sigue activo actualiza horarios y redistribuye equitativamente
+   *   las celdas no fijadas (`fijada = false`) entre las tandas vigentes del turno.
+   * - `PUBLICADO` / `VALIDADO`: limpia si se desactivó el break o actualiza el horario de la tanda ya asignada sin
+   *   reubicar silenciosamente colaboradores entre tandas (el coordinador puede rebalancear en 1 clic).
+   */
+  async sincronizarBreaksPorTipoTurno(tipoTurnoId: string): Promise<number> {
+    if (typeof this.prisma.tipoTurno?.findUnique !== 'function') return 0;
+    const tipo = await this.prisma.tipoTurno.findUnique({ where: { id: tipoTurnoId } });
+    if (!tipo) return 0;
+
+    const asigs = await this.prisma.asignacionTurno.findMany({
+      where: {
+        tipoTurnoId,
+        cuadrante: { estado: { not: 'CERRADO_NOMINA' } },
+      },
+      select: {
+        id: true,
+        fecha: true,
+        empleadoId: true,
+        fijada: true,
+        breakTandaOrden: true,
+        breakInicio: true,
+        breakFin: true,
+        cuadrante: { select: { servicioId: true, estado: true } },
+      },
+      orderBy: [{ fecha: 'asc' }, { empleadoId: 'asc' }],
+    });
+    if (!Array.isArray(asigs) || asigs.length === 0) return 0;
+
+    const recesoActivo = Boolean(
+      tipo.recesoHabilitado && !tipo.esAusencia && Number(tipo.horasOrdinarias || 0) > 0
+    );
+    const cambios: Array<{
+      id: string;
+      breakTandaOrden: number | null;
+      breakInicio: string | null;
+      breakFin: string | null;
+    }> = [];
+
+    if (!recesoActivo) {
+      for (const a of asigs) {
+        if (a.breakTandaOrden !== null || a.breakInicio !== null || a.breakFin !== null) {
+          cambios.push({
+            id: a.id,
+            breakTandaOrden: null,
+            breakInicio: null,
+            breakFin: null,
+          });
+        }
+      }
+    } else {
+      const es24 = Number(tipo.horasOrdinarias || 0) >= 24;
+      let tandas = normalizarTandasBreak(
+        tipo.recesoTandasJson as TandaBreakTurno[] | null | undefined,
+        tipo.horaInicio || '07:00',
+        tipo.horaFin || '15:00',
+        es24
+      );
+      if (tandas.length === 0) {
+        tandas = generarTandasEscalonadasDefault(
+          tipo.horaInicio || '07:00',
+          tipo.horaFin || '15:00',
+          1,
+          Math.max(15, Number(tipo.minutosAlmuerzo) || 60),
+          es24
+        );
+      }
+      if (tandas.length === 0) return 0;
+
+      const borradoresPorGrupo = new Map<string, typeof asigs>();
+
+      for (const a of asigs) {
+        const estado = String(a.cuadrante?.estado || 'BORRADOR').toUpperCase();
+        if (estado === 'BORRADOR') {
+          const fechaIso = new Date(a.fecha).toISOString().substring(0, 10);
+          const srvId = a.cuadrante?.servicioId || 'default';
+          const key = `${srvId}::${fechaIso}`;
+          const list = borradoresPorGrupo.get(key) || [];
+          list.push(a);
+          borradoresPorGrupo.set(key, list);
+        } else {
+          // PUBLICADO / VALIDADO: conservar orden de tanda si sigue vigente; solo sincronizar horarios
+          const target = tandas.find((t) => t.orden === a.breakTandaOrden) || tandas[0];
+          if (
+            a.breakTandaOrden !== target.orden ||
+            a.breakInicio !== target.inicio ||
+            a.breakFin !== target.fin
+          ) {
+            cambios.push({
+              id: a.id,
+              breakTandaOrden: target.orden,
+              breakInicio: target.inicio,
+              breakFin: target.fin,
+            });
+          }
+        }
+      }
+
+      for (const grupo of borradoresPorGrupo.values()) {
+        const conteos: Record<number, number> = {};
+        const diaNum = new Date(grupo[0].fecha).getUTCDate();
+
+        // 1) Respetar celdas fijadas primero
+        for (const a of grupo) {
+          if (!a.fijada) continue;
+          const target = tandas.find((t) => t.orden === a.breakTandaOrden) || tandas[0];
+          conteos[target.orden] = (conteos[target.orden] || 0) + 1;
+          if (
+            a.breakTandaOrden !== target.orden ||
+            a.breakInicio !== target.inicio ||
+            a.breakFin !== target.fin
+          ) {
+            cambios.push({
+              id: a.id,
+              breakTandaOrden: target.orden,
+              breakInicio: target.inicio,
+              breakFin: target.fin,
+            });
+          }
+        }
+
+        // 2) Rebalancear equitativamente celdas no fijadas en BORRADOR
+        for (const a of grupo) {
+          if (a.fijada) continue;
+          const elegida = seleccionarTandaBreakEquilibrada(tandas, conteos, Math.max(0, diaNum - 1));
+          if (!elegida) continue;
+          conteos[elegida.orden] = (conteos[elegida.orden] || 0) + 1;
+          if (
+            a.breakTandaOrden !== elegida.orden ||
+            a.breakInicio !== elegida.inicio ||
+            a.breakFin !== elegida.fin
+          ) {
+            cambios.push({
+              id: a.id,
+              breakTandaOrden: elegida.orden,
+              breakInicio: elegida.inicio,
+              breakFin: elegida.fin,
+            });
+          }
+        }
+      }
+    }
+
+    const CHUNK = 200;
+    for (let i = 0; i < cambios.length; i += CHUNK) {
+      const lote = cambios.slice(i, i + CHUNK);
+      const ops = lote.map((c) =>
+        this.prisma.asignacionTurno.update({
+          where: { id: c.id },
+          data: {
+            breakTandaOrden: c.breakTandaOrden,
+            breakInicio: c.breakInicio,
+            breakFin: c.breakFin,
+          },
+        })
+      );
+      await this.prisma.$transaction(ops);
+    }
+
+    return cambios.length;
+  }
+
+  async recalcularPorTipoTurno(
+    tipoTurnoId: string
+  ): Promise<{ evaluadas: number; actualizadas: number; breaksActualizados?: number }> {
+    const breaksActualizados = await this.sincronizarBreaksPorTipoTurno(tipoTurnoId);
     const res = await this.recalcularAsignaciones({
       tipoTurnoId,
       cuadrante: { estado: { not: 'CERRADO_NOMINA' } },
@@ -386,7 +557,7 @@ export class LiquidacionService implements OnModuleInit {
       await this.consolidarSaldosBancoServicio(srvId, per.anio, per.mes, new Map(), true);
     }
 
-    return res;
+    return { ...res, breaksActualizados };
   }
 
   /**

@@ -24,9 +24,20 @@ import {
   parseHoraMin,
   textoFranjasVigentes,
 } from '../../shared/liquidacion-horas';
+import { clasificarFamiliaTurnoPaleta } from '../../calculo-turnos.helper';
 import { coincideBusquedaCampos, dividirTerminosBusqueda } from '../../utils/busqueda-texto';
 import { resolverTemaColor, TemaColorTurno } from '../../utils/color-tema';
 export type { TemaColorTurno };
+
+export type ColumnaOrdenCatalogo =
+  | 'codigo'
+  | 'nombre'
+  | 'inicio'
+  | 'fin'
+  | 'duracion'
+  | 'diurna'
+  | 'nocturna'
+  | 'paleta';
 
 export interface CalculoAutomaticoHorasTurno {
   ordinarias: number;
@@ -96,7 +107,18 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
     <div class="panel-card catalogo-table-card">
       <div class="panel-header">
         <h3>🎨 Catálogo Maestro de Turnos Configurados</h3>
-        <span class="badge-count">{{ turnosFiltrados.length }} de {{ listaTurnosCatalogo.length }} Turnos</span>
+        <div class="panel-header-meta">
+          @if (columnaOrden !== null) {
+            <button
+              type="button"
+              class="btn-reset-orden"
+              (click)="restablecerOrdenNatural()"
+              title="Volver al orden operativo del hospital (Diurnos → Guardias/Noches → Descansos → Novedades)">
+              ↺ Orden operativo
+            </button>
+          }
+          <span class="badge-count">{{ turnosFiltrados.length }} de {{ listaTurnosCatalogo.length }} Turnos</span>
+        </div>
       </div>
 
       <!-- Filtros y Búsqueda en Catálogo -->
@@ -121,7 +143,7 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
             class="filter-tab"
             [class.active]="filtroFamiliaTurno === 'GUARDIAS'"
             (click)="filtroFamiliaTurno = 'GUARDIAS'">
-            🌙 Guardias
+            🌙 Guardias y Noches
           </button>
           <button
             type="button"
@@ -148,27 +170,117 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
         <table class="data-table catalogo-table">
           <thead>
             <tr>
-              <th class="col-turno">Turno</th>
-              <th class="col-horario">Horario</th>
-              <th class="col-horas">Horas</th>
-              <th class="col-reglas">Reglas y Recesos</th>
-              <th class="col-gestion">Gestión</th>
+              <th
+                class="col-codigo th-sortable"
+                [class.is-sorted]="columnaOrden === 'codigo'"
+                [attr.aria-sort]="obtenerAriaSort('codigo')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('codigo')"
+                (keydown.enter)="alternarOrdenColumna('codigo')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('codigo')"
+                title="Clic para ordenar por código">
+                Código<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('codigo') }}</span>
+              </th>
+              <th
+                class="col-nombre th-sortable"
+                [class.is-sorted]="columnaOrden === 'nombre'"
+                [attr.aria-sort]="obtenerAriaSort('nombre')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('nombre')"
+                (keydown.enter)="alternarOrdenColumna('nombre')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('nombre')"
+                title="Clic para ordenar por nombre">
+                Nombre<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('nombre') }}</span>
+              </th>
+              <th
+                class="col-tiempo col-tiempo-start th-sortable"
+                [class.is-sorted]="columnaOrden === 'inicio'"
+                [attr.aria-sort]="obtenerAriaSort('inicio')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('inicio')"
+                (keydown.enter)="alternarOrdenColumna('inicio')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('inicio')"
+                title="Clic para ordenar por hora de inicio">
+                Inicio<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('inicio') }}</span>
+              </th>
+              <th class="col-pausa">Pausa / Receso</th>
+              <th
+                class="col-tiempo col-tiempo-end th-sortable"
+                [class.is-sorted]="columnaOrden === 'fin'"
+                [attr.aria-sort]="obtenerAriaSort('fin')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('fin')"
+                (keydown.enter)="alternarOrdenColumna('fin')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('fin')"
+                title="Clic para ordenar por hora de finalización">
+                Fin<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('fin') }}</span>
+              </th>
+              <th
+                class="col-duracion th-sortable"
+                [class.is-sorted]="columnaOrden === 'duracion'"
+                [attr.aria-sort]="obtenerAriaSort('duracion')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('duracion')"
+                (keydown.enter)="alternarOrdenColumna('duracion')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('duracion')"
+                title="Clic para ordenar por duración">
+                Duración<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('duracion') }}</span>
+              </th>
+              <th
+                class="col-diurna th-sortable"
+                [class.is-sorted]="columnaOrden === 'diurna'"
+                [attr.aria-sort]="obtenerAriaSort('diurna')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('diurna')"
+                (keydown.enter)="alternarOrdenColumna('diurna')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('diurna')"
+                title="Clic para ordenar por horas diurnas">
+                Diurna<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('diurna') }}</span>
+              </th>
+              <th
+                class="col-nocturna th-sortable"
+                [class.is-sorted]="columnaOrden === 'nocturna'"
+                [attr.aria-sort]="obtenerAriaSort('nocturna')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('nocturna')"
+                (keydown.enter)="alternarOrdenColumna('nocturna')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('nocturna')"
+                title="Clic para ordenar por horas nocturnas">
+                Nocturna<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('nocturna') }}</span>
+              </th>
+              <th class="col-reglas">Reglas</th>
+              <th
+                class="col-paleta th-sortable"
+                [class.is-sorted]="columnaOrden === 'paleta'"
+                [attr.aria-sort]="obtenerAriaSort('paleta')"
+                tabindex="0"
+                (click)="alternarOrdenColumna('paleta')"
+                (keydown.enter)="alternarOrdenColumna('paleta')"
+                (keydown.space)="$event.preventDefault(); alternarOrdenColumna('paleta')"
+                title="Clic para ordenar por visibilidad en paleta rápida">
+                Paleta<span class="sort-indicator" aria-hidden="true">{{ iconoOrden('paleta') }}</span>
+              </th>
+              <th class="col-gestion">Acciones</th>
             </tr>
           </thead>
           <tbody>
             @for (t of turnosFiltrados; track t.codigo) {
+              @let pausa = infoPausaTabla(t);
+              @let tieneHorario = t.horasOrdinarias > 0 && !t.esAusencia;
               <tr [class.row-archivado]="t.activo === false">
-                <td class="col-turno">
-                  <div class="turno-cell-cluster">
-                    <span
-                      class="mini-shift catalogo-mini-shift"
-                      [style.background-color]="t.bgHex"
-                      [style.color]="t.textHex"
-                      [style.border-color]="t.borderHex">
-                      {{ t.codigo }}
-                    </span>
-                    <div class="turno-info-block">
-                      <span class="turno-title">{{ t.nombre }}</span>
+                <td class="col-codigo">
+                  <span
+                    class="mini-shift catalogo-mini-shift"
+                    [style.background-color]="t.bgHex"
+                    [style.color]="t.textHex"
+                    [style.border-color]="t.borderHex">
+                    {{ t.codigo }}
+                  </span>
+                </td>
+                <td class="col-nombre">
+                  <div class="turno-info-block">
+                    <span class="turno-title" [title]="t.nombre">{{ t.nombre }}</span>
+                    @if (t.esSistemaObligatorio || t.activo === false || t.esAusencia) {
                       <div class="turno-sub-badges">
                         @if (t.esSistemaObligatorio) {
                           <span class="badge-sistema-sm" title="Turno obligatorio del sistema (protegido)">🔒 Sistema</span>
@@ -180,82 +292,119 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
                           <span class="badge-custom-sm">Novedad</span>
                         }
                       </div>
-                    </div>
-                  </div>
-                </td>
-                <td class="col-horario font-mono">
-                  {{ t.horario }}
-                </td>
-                <td class="col-horas">
-                  <div class="horas-metric-cluster">
-                    <strong class="horas-total-num">{{ t.horasOrdinarias }}h</strong>
-                    @if (t.horasOrdinarias > 0) {
-                      <div class="horas-pill-row">
-                        <span class="badge-sub-day" title="Horas diurnas">{{ t.horasDiurnas }}D</span>
-                        <span class="badge-sub-night" title="Horas nocturnas">{{ t.horasNocturnas }}N</span>
-                      </div>
                     }
                   </div>
+                </td>
+                <td class="col-tiempo col-tiempo-start font-mono">
+                  @if (tieneHorario) {
+                    <span class="time-val">{{ t.horaInicio }}</span>
+                  } @else {
+                    <span class="cell-dash">—</span>
+                  }
+                </td>
+                <td class="col-pausa" [title]="pausa?.tooltip || (tieneHorario ? 'Jornada continua sin pausa programada' : 'Descanso / Novedad')">
+                  @if (pausa) {
+                    <div class="pausa-cell-wrap">
+                      <div class="pausa-cell-stack">
+                        <span class="pausa-franja font-mono">{{ pausa.franja }}</span>
+                        <span class="pausa-detalle" [class.is-pagado]="pausa.pagado">{{ pausa.detalle }}</span>
+                      </div>
+                      @if (pausa.tandasResumen) {
+                        <span class="pausa-tandas-sub">{{ pausa.tandasResumen }}</span>
+                      }
+                    </div>
+                  } @else if (tieneHorario) {
+                    <span class="pausa-continuo">Continuo</span>
+                  } @else {
+                    <span class="cell-dash">—</span>
+                  }
+                </td>
+                <td class="col-tiempo col-tiempo-end font-mono">
+                  @if (tieneHorario) {
+                    <span class="time-val">{{ t.horaFin }}</span>
+                    @if (cruzaMedianocheTabla(t)) {
+                      <sup class="time-nextday" title="Finaliza al día siguiente">+1</sup>
+                    }
+                  } @else {
+                    <span class="cell-dash">—</span>
+                  }
+                </td>
+                <td class="col-duracion">
+                  <strong class="horas-total-num">{{ t.horasOrdinarias }}h</strong>
+                </td>
+                <td class="col-diurna">
+                  @if (t.horasOrdinarias > 0) {
+                    <span
+                      class="metric-day"
+                      [class.is-zero]="!t.horasDiurnas"
+                      title="Horas diurnas de referencia">
+                      ☀️ {{ t.horasDiurnas }}h
+                    </span>
+                  } @else {
+                    <span class="cell-dash">—</span>
+                  }
+                </td>
+                <td class="col-nocturna">
+                  @if (t.horasOrdinarias > 0) {
+                    <span
+                      class="metric-night"
+                      [class.is-zero]="!t.horasNocturnas"
+                      title="Horas nocturnas de referencia">
+                      🌙 {{ t.horasNocturnas }}h
+                    </span>
+                  } @else {
+                    <span class="cell-dash">—</span>
+                  }
                 </td>
                 <td class="col-reglas">
                   <div class="reglas-tags-wrap">
-                    @let cantTandas = t.recesoTandasJson?.length || 0;
-                    @if (t.recesoHabilitado && t.recesoRemunerado) {
-                      <span class="badge-break-pagado-sm" [title]="'Receso operativo pagado (0h descuento)' + (cantTandas ? ' · ' + cantTandas + ' tanda(s)' : '')">
-                        ☕ Break {{ t.recesoTandasJson?.[0]?.duracionMin || 30 }}m Pagado
-                      </span>
-                    } @else if (t.minutosAlmuerzo && t.minutosAlmuerzo > 0) {
-                      <span class="badge-custom-sm" title="Tiempo de break/almuerzo no computable descontado de la jornada">
-                        🍽️ -{{ t.minutosAlmuerzo }}m Break
-                      </span>
-                    }
-                    @if (t.recesoHabilitado && t.recesoTandasJson && t.recesoTandasJson.length > 0) {
-                      <span class="badge-tandas-sm" [title]="'Tandas configuradas: ' + textoTandasBadge(t)">
-                        🔄 {{ t.recesoTandasJson.length }} {{ t.recesoTandasJson.length === 1 ? 'tanda' : 'tandas' }} · máx {{ t.recesoMaxSimultaneos || 1 }}
-                      </span>
-                    }
                     @if (t.esNocturnoPesado) {
-                      <span class="badge-nuevo" title="Exige descanso Saliente o Libre al día siguiente">🌙 Post-Turno</span>
+                      <span class="regla-chip-soft" title="Exige descanso Saliente o Libre al día siguiente">🌙 Post-Turno</span>
                     }
                     @if (t.prorrateaMetaContrato) {
-                      <span class="badge-prorrateo-sm" title="Reduce la meta mensual en 1 día hábil cuando se programa en día hábil">📉 Prorratea D.H.</span>
+                      <span class="regla-chip-soft" title="Reduce la meta mensual en 1 día hábil cuando se programa en día hábil">📉 Prorratea D.H.</span>
                     }
                     @if (t.bloqueaPermutas) {
-                      <span class="badge-bloqueo-sm" title="Bloquea solicitudes de permuta en el Portal">🔒 No Permutas</span>
+                      <span class="regla-chip-soft" title="Bloquea solicitudes de permuta en el Portal">🔒 No Permutas</span>
                     }
                     @if (t.descuentaBancoHoras) {
                       @if (t.modoAmortizacionBanco === 'DIA_HABIL_EMPRESA') {
-                        <span class="badge-banco-mini" title="Amortiza 1 día hábil de la empresa del colaborador (44h→7.33h / 42h→7h)">
+                        <span class="regla-chip-soft is-banco" title="Amortiza 1 día hábil de la empresa del colaborador (44h→7.33h / 42h→7h)">
                           🏦 -1 D.H. Empresa
                         </span>
                       } @else {
                         @let horasAmort = horasAmortizacionTurno(t);
-                        <span class="badge-banco-mini" [title]="'Amortiza ' + horasAmort + 'h fijas del Banco de Horas'">🏦 -{{ horasAmort }}h Banco</span>
+                        <span class="regla-chip-soft is-banco" [title]="'Amortiza ' + horasAmort + 'h fijas del Banco de Horas'">🏦 -{{ horasAmort }}h Banco</span>
                       }
                     }
-                    @if (!t.esNocturnoPesado && !t.descuentaBancoHoras && !t.esAusencia && !t.prorrateaMetaContrato && !t.bloqueaPermutas && !t.recesoHabilitado && (!t.minutosAlmuerzo || t.minutosAlmuerzo === 0)) {
-                      <span class="text-muted-sm">Continuo</span>
+                    @if (!t.esNocturnoPesado && !t.descuentaBancoHoras && !t.prorrateaMetaContrato && !t.bloqueaPermutas) {
+                      <span class="cell-dash">—</span>
                     }
                   </div>
+                </td>
+                <td class="col-paleta">
+                  <button
+                    type="button"
+                    role="switch"
+                    class="btn-palette-switch"
+                    [disabled]="t.activo === false"
+                    [class.active]="t.visibleEnPaleta !== false && t.activo !== false"
+                    [attr.aria-checked]="t.visibleEnPaleta !== false && t.activo !== false"
+                    [attr.aria-label]="(t.visibleEnPaleta !== false && t.activo !== false ? 'Visible en paleta: ' : 'Oculto en paleta: ') + t.codigo"
+                    (click)="alternarVisibilidadTurnoPaleta.emit(t.codigo)"
+                    [title]="t.activo === false ? 'Reactiva el turno para mostrarlo en paleta' : (t.visibleEnPaleta !== false ? 'Visible en paleta rápida (clic para ocultar)' : 'Oculto en paleta (clic para mostrar)')">
+                    <span class="palette-switch-thumb"></span>
+                  </button>
                 </td>
                 <td class="col-gestion">
                   <div class="gestion-cluster">
                     <button
                       type="button"
-                      class="btn-palette-toggle"
-                      [disabled]="t.activo === false"
-                      [class.active]="t.visibleEnPaleta !== false && t.activo !== false"
-                      [attr.aria-pressed]="t.visibleEnPaleta !== false"
-                      (click)="alternarVisibilidadTurnoPaleta.emit(t.codigo)"
-                      [title]="t.activo === false ? 'Reactiva el turno para mostrarlo en paleta' : (t.visibleEnPaleta !== false ? 'Visible en paleta rápida del cuadrante' : 'Oculto en paleta')">
-                      {{ t.visibleEnPaleta !== false && t.activo !== false ? '✅ Paleta' : '👁️ Oculto' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn-sm-primary"
+                      class="btn-action-icon btn-action-edit"
+                      aria-label="Editar turno"
                       (click)="onEditarTurno(t)"
-                      title="Editar este turno en el modal">
-                      ✏️ Editar
+                      title="Editar este turno">
+                      ✏️
                     </button>
                     <button
                       type="button"
@@ -278,7 +427,7 @@ export type PestanaModalTurno = 'HORARIO' | 'BREAK';
               </tr>
             } @empty {
               <tr>
-                <td colspan="5" class="text-muted empty-state-box catalogo-empty-cell">
+                <td colspan="11" class="text-muted empty-state-box catalogo-empty-cell">
                   🔍 No se encontraron turnos que coincidan con la búsqueda "{{ busquedaTurno }}".
                 </td>
               </tr>
@@ -806,6 +955,8 @@ export class ConfiguracionCatalogoTurnosComponent implements OnChanges, OnDestro
   readonly duracionesPreset = [15, 30, 45, 60];
   busquedaTurno = '';
   filtroFamiliaTurno: 'TODOS' | 'ORDINARIOS' | 'GUARDIAS' | 'DESCANSOS' = 'TODOS';
+  columnaOrden: ColumnaOrdenCatalogo | null = null;
+  direccionOrden: 'asc' | 'desc' = 'asc';
 
   modalAbierto = signal<boolean>(false);
   pestanaActiva = signal<PestanaModalTurno>('HORARIO');
@@ -1102,22 +1253,200 @@ export class ConfiguracionCatalogoTurnosComponent implements OnChanges, OnDestro
       .join(' | ');
   }
 
+  cruzaMedianocheTabla(t: TipoTurnoConfig): boolean {
+    if (!t || t.horasOrdinarias <= 0) return false;
+    const ini = parseHoraMin(t.horaInicio);
+    const fin = parseHoraMin(t.horaFin);
+    if (ini === null || fin === null) return false;
+    return fin <= ini;
+  }
+
+  infoPausaTabla(t: TipoTurnoConfig): {
+    franja: string;
+    detalle: string;
+    tandasResumen: string | null;
+    pagado: boolean;
+    tooltip: string;
+  } | null {
+    const tandas = t.recesoHabilitado && Array.isArray(t.recesoTandasJson) ? t.recesoTandasJson : [];
+    const pagado = Boolean(t.recesoHabilitado && t.recesoRemunerado);
+    if (tandas.length > 0) {
+      const primera = tandas[0];
+      const ultima = tandas[tandas.length - 1];
+      const dur = primera.duracionMin || t.minutosAlmuerzo || 30;
+      const franja = tandas.length === 1 ? `${primera.inicio}–${primera.fin}` : `${primera.inicio}–${ultima.fin}`;
+      const detalle = pagado ? `${dur}m pag.` : `-${dur}m`;
+      const tandasResumen = `${tandas.length} ${tandas.length === 1 ? 'tanda' : 'tandas'} · máx. ${t.recesoMaxSimultaneos || 1}`;
+      const tooltip = `${pagado ? 'Receso pagado (no descuenta horas)' : 'Pausa descontada de la jornada'} · ${tandasResumen} · ${this.textoTandasBadge(t)}`;
+      return { franja, detalle, tandasResumen, pagado, tooltip };
+    }
+    if (pagado) {
+      return {
+        franja: 'Pagada',
+        detalle: '30m pag.',
+        tandasResumen: null,
+        pagado: true,
+        tooltip: 'Receso operativo pagado (0h descuento)',
+      };
+    }
+    if ((t.minutosAlmuerzo || 0) > 0) {
+      return {
+        franja: 'Descontada',
+        detalle: `-${t.minutosAlmuerzo}m`,
+        tandasResumen: null,
+        pagado: false,
+        tooltip: `Tiempo de pausa/almuerzo no computable descontado (-${t.minutosAlmuerzo} min)`,
+      };
+    }
+    return null;
+  }
+
+  alternarOrdenColumna(col: ColumnaOrdenCatalogo): void {
+    if (this.columnaOrden !== col) {
+      this.columnaOrden = col;
+      this.direccionOrden = 'asc';
+      return;
+    }
+    if (this.direccionOrden === 'asc') {
+      this.direccionOrden = 'desc';
+      return;
+    }
+    this.columnaOrden = null;
+    this.direccionOrden = 'asc';
+  }
+
+  restablecerOrdenNatural(): void {
+    this.columnaOrden = null;
+    this.direccionOrden = 'asc';
+  }
+
+  iconoOrden(col: ColumnaOrdenCatalogo): string {
+    if (this.columnaOrden !== col) return '↕';
+    return this.direccionOrden === 'asc' ? '▲' : '▼';
+  }
+
+  obtenerAriaSort(col: ColumnaOrdenCatalogo): 'ascending' | 'descending' | 'none' {
+    if (this.columnaOrden !== col) return 'none';
+    return this.direccionOrden === 'asc' ? 'ascending' : 'descending';
+  }
+
+  private compararOrdenNatural(a: TipoTurnoConfig, b: TipoTurnoConfig): number {
+    const pesoFamilia: Record<'DIURNO' | 'GUARDIA_NOCHE' | 'DESCANSO' | 'AUSENCIA', number> = {
+      DIURNO: 0,
+      GUARDIA_NOCHE: 1,
+      DESCANSO: 2,
+      AUSENCIA: 3,
+    };
+    const famA = clasificarFamiliaTurnoPaleta(a);
+    const famB = clasificarFamiliaTurnoPaleta(b);
+    if (pesoFamilia[famA] !== pesoFamilia[famB]) {
+      return pesoFamilia[famA] - pesoFamilia[famB];
+    }
+
+    const codA = (a.codigo || '').toUpperCase();
+    const codB = (b.codigo || '').toUpperCase();
+
+    if (famA === 'DIURNO' || famA === 'GUARDIA_NOCHE') {
+      const iniA = parseHoraMin(a.horaInicio) ?? 9999;
+      const iniB = parseHoraMin(b.horaInicio) ?? 9999;
+      if (iniA !== iniB) return iniA - iniB;
+      const durA = Number(a.horasOrdinarias) || 0;
+      const durB = Number(b.horasOrdinarias) || 0;
+      if (durA !== durB) return durA - durB;
+      return codA.localeCompare(codB, 'es');
+    }
+
+    if (famA === 'DESCANSO') {
+      const ordenDescanso = ['L', 'S', 'COMP', 'DISP'];
+      const idxA = ordenDescanso.indexOf(codA);
+      const idxB = ordenDescanso.indexOf(codB);
+      if (idxA !== -1 || idxB !== -1) {
+        if (idxA === -1) return 1;
+        if (idxB === -1) return -1;
+        return idxA - idxB;
+      }
+      return codA.localeCompare(codB, 'es');
+    }
+
+    const ordenAusencia = ['VAC', 'INC', 'LIC'];
+    const idxA = ordenAusencia.indexOf(codA);
+    const idxB = ordenAusencia.indexOf(codB);
+    if (idxA !== -1 || idxB !== -1) {
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    }
+    return codA.localeCompare(codB, 'es');
+  }
+
+  private compararPorColumna(a: TipoTurnoConfig, b: TipoTurnoConfig, col: ColumnaOrdenCatalogo): number {
+    const factor = this.direccionOrden === 'asc' ? 1 : -1;
+    const tieneHorarioA = a.horasOrdinarias > 0 && !a.esAusencia;
+    const tieneHorarioB = b.horasOrdinarias > 0 && !b.esAusencia;
+
+    let diff = 0;
+    switch (col) {
+      case 'codigo':
+        diff = (a.codigo || '').localeCompare(b.codigo || '', 'es', { numeric: true }) * factor;
+        break;
+      case 'nombre':
+        diff = (a.nombre || '').localeCompare(b.nombre || '', 'es') * factor;
+        break;
+      case 'inicio':
+        if (tieneHorarioA !== tieneHorarioB) return tieneHorarioA ? -1 : 1;
+        if (tieneHorarioA && tieneHorarioB) {
+          diff = ((parseHoraMin(a.horaInicio) ?? 9999) - (parseHoraMin(b.horaInicio) ?? 9999)) * factor;
+        }
+        break;
+      case 'fin':
+        if (tieneHorarioA !== tieneHorarioB) return tieneHorarioA ? -1 : 1;
+        if (tieneHorarioA && tieneHorarioB) {
+          diff = ((parseHoraMin(a.horaFin) ?? 9999) - (parseHoraMin(b.horaFin) ?? 9999)) * factor;
+        }
+        break;
+      case 'duracion':
+        diff = ((Number(a.horasOrdinarias) || 0) - (Number(b.horasOrdinarias) || 0)) * factor;
+        break;
+      case 'diurna':
+        diff = ((Number(a.horasDiurnas) || 0) - (Number(b.horasDiurnas) || 0)) * factor;
+        break;
+      case 'nocturna':
+        diff = ((Number(a.horasNocturnas) || 0) - (Number(b.horasNocturnas) || 0)) * factor;
+        break;
+      case 'paleta': {
+        const visA = a.visibleEnPaleta !== false && a.activo !== false ? 1 : 0;
+        const visB = b.visibleEnPaleta !== false && b.activo !== false ? 1 : 0;
+        diff = (visB - visA) * factor;
+        break;
+      }
+    }
+    return diff !== 0 ? diff : this.compararOrdenNatural(a, b);
+  }
+
   get turnosFiltrados(): TipoTurnoConfig[] {
     const terminos = dividirTerminosBusqueda(this.busquedaTurno);
     const f = this.filtroFamiliaTurno;
-    return this.listaTurnosCatalogo.filter((t) => {
-      if (f === 'ORDINARIOS') {
-        if (t.horasOrdinarias <= 0 || t.esAusencia || t.horasOrdinarias > 10) return false;
-      } else if (f === 'GUARDIAS') {
-        if (t.horasOrdinarias <= 10 || t.esAusencia) return false;
-      } else if (f === 'DESCANSOS') {
-        if (t.horasOrdinarias > 0 && !t.esAusencia) return false;
-      }
-      if (terminos.length > 0 && !coincideBusquedaCampos(terminos, [t.codigo, t.nombre, t.horario])) {
-        return false;
-      }
-      return true;
-    });
+    const col = this.columnaOrden;
+    return this.listaTurnosCatalogo
+      .filter((t) => {
+        const fam = clasificarFamiliaTurnoPaleta(t);
+        if (f === 'ORDINARIOS') {
+          if (fam !== 'DIURNO') return false;
+        } else if (f === 'GUARDIAS') {
+          if (fam !== 'GUARDIA_NOCHE') return false;
+        } else if (f === 'DESCANSOS') {
+          if (fam !== 'DESCANSO' && fam !== 'AUSENCIA') return false;
+        }
+        if (terminos.length > 0 && !coincideBusquedaCampos(terminos, [t.codigo, t.nombre, t.horario])) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const archDiff = Number(a.activo === false) - Number(b.activo === false);
+        if (archDiff !== 0) return archDiff;
+        return col ? this.compararPorColumna(a, b, col) : this.compararOrdenNatural(a, b);
+      });
   }
 
   @Input() turnoEditandoCodigo: string | null = null;

@@ -85,33 +85,32 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     localStorage.removeItem(STORAGE_KEY);
   });
 
-  it('inicia en formato compacto de 1 fila sin panel detallado visible', () => {
+  it('inicia en vista extendida con nombres y horarios visibles', () => {
     const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('.palette-compact-row')).not.toBeNull();
-    expect(el.querySelector('.palette-detail-panel')).toBeNull();
-    expect(component.paletaDetallada).toBeFalse();
+    expect(component.paletaDetallada).toBeTrue();
+    expect(el.querySelector('.palette-detail-panel')).not.toBeNull();
+    expect(el.querySelector('.palette-compact-row')).toBeNull();
+    const btnToCompact = el.querySelector('.btn-palette-toggle') as HTMLButtonElement;
+    expect(btnToCompact.textContent).toContain('Vista compacta');
   });
 
-  it('conmuta a vista detallada en flujo con nombres y horarios, persiste en localStorage y vuelve a compacta', () => {
+  it('muestra la vista extendida en flujo con nombres y horarios y permite alternar a vista compacta opcional', () => {
     const emitSpy = spyOn(component.seleccionarPincel, 'emit');
     const el: HTMLElement = fixture.nativeElement;
-
-    const btnToDetail = el.querySelector('.btn-palette-toggle') as HTMLButtonElement;
-    expect(btnToDetail.textContent).toContain('Vista extendida');
-    btnToDetail.click();
-    fixture.detectChanges();
-
-    expect(component.paletaDetallada).toBeTrue();
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
-    expect(el.querySelector('.palette-compact-row')).toBeNull();
 
     const panel = el.querySelector('.palette-detail-panel');
     expect(panel).not.toBeNull();
     expect(panel!.querySelector('.palette-detail-left-tools')).not.toBeNull();
     expect(panel!.querySelectorAll('.detail-tool-card').length).toBe(2);
-    expect(panel!.querySelector('.detail-family-group.group-diurno')).not.toBeNull();
-    expect(panel!.querySelector('.detail-family-group.group-descanso')).not.toBeNull();
-    expect(panel!.querySelector('.detail-family-group.group-ausencia')).not.toBeNull();
+    const groupDiurno = panel!.querySelector('.detail-family-group.group-diurno') as HTMLElement;
+    const groupDescanso = panel!.querySelector('.detail-family-group.group-descanso') as HTMLElement;
+    const groupAusencia = panel!.querySelector('.detail-family-group.group-ausencia') as HTMLElement;
+    expect(groupDiurno).not.toBeNull();
+    expect(groupDescanso).not.toBeNull();
+    expect(groupAusencia).not.toBeNull();
+    expect(getComputedStyle(groupDiurno).display).toBe('contents');
+    expect(getComputedStyle(groupDescanso).display).toBe('contents');
+    expect(getComputedStyle(groupAusencia).display).toBe('flex');
     expect(panel!.textContent).toContain('Mañana Ordinario');
     expect(panel!.textContent).toContain('07:00 - 15:00 · 8h');
 
@@ -124,14 +123,21 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     expect(component.paletaDetallada).toBeTrue();
     expect(el.querySelector('.palette-detail-panel')).not.toBeNull();
 
-    // Al pulsar "Vista compacta" vuelve a 1 fila y persiste false
+    // Al pulsar "Vista compacta" cambia a 1 fila opcional
     const btnToCompact = el.querySelector('.btn-palette-toggle') as HTMLButtonElement;
     btnToCompact.click();
     fixture.detectChanges();
     expect(component.paletaDetallada).toBeFalse();
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
     expect(el.querySelector('.palette-compact-row')).not.toBeNull();
     expect(el.querySelector('.palette-detail-panel')).toBeNull();
+
+    // Al pulsar "Vista extendida" regresa a la vista extendida
+    const btnToDetail = el.querySelector('.btn-palette-toggle') as HTMLButtonElement;
+    expect(btnToDetail.textContent).toContain('Vista extendida');
+    btnToDetail.click();
+    fixture.detectChanges();
+    expect(component.paletaDetallada).toBeTrue();
+    expect(el.querySelector('.palette-detail-panel')).not.toBeNull();
   });
 
   it('formatea correctamente la franja horaria y subtexto para turnos ordinarios, banco y ausencias', () => {
@@ -193,21 +199,21 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('.toolbar-controls .undo-redo-cluster')).toBeNull();
 
-    const compactCluster = el.querySelector('.thurni-palette-bar .palette-mode-actions .undo-redo-cluster');
-    expect(compactCluster).not.toBeNull();
-    const btnsCompact = compactCluster!.querySelectorAll('.btn-undo-action');
-    expect(btnsCompact.length).toBe(2);
-    (btnsCompact[0] as HTMLButtonElement).click();
-    (btnsCompact[1] as HTMLButtonElement).click();
+    const detailCluster = el.querySelector('.thurni-palette-bar .palette-detail-actions .undo-redo-cluster');
+    expect(detailCluster).not.toBeNull();
+    const btnsDetail = detailCluster!.querySelectorAll('.btn-undo-action');
+    expect(btnsDetail.length).toBe(2);
+    (btnsDetail[0] as HTMLButtonElement).click();
+    (btnsDetail[1] as HTMLButtonElement).click();
     expect(undoSpy).toHaveBeenCalledTimes(1);
     expect(redoSpy).toHaveBeenCalledTimes(1);
 
     (el.querySelector('.btn-palette-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    const detailCluster = el.querySelector('.thurni-palette-bar .palette-detail-actions .undo-redo-cluster');
-    expect(detailCluster).not.toBeNull();
-    expect(detailCluster!.querySelectorAll('.btn-undo-action').length).toBe(2);
+    const compactCluster = el.querySelector('.thurni-palette-bar .palette-mode-actions .undo-redo-cluster');
+    expect(compactCluster).not.toBeNull();
+    expect(compactCluster!.querySelectorAll('.btn-undo-action').length).toBe(2);
   });
 
   it('oculta el botón Hoy cuando esPeriodoActual es true y lo muestra cuando es false', () => {
@@ -338,5 +344,212 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     expect(Math.abs(periodCenter - toolbarCenter)).toBeLessThanOrEqual(2);
     expect(context.getBoundingClientRect().right).toBeLessThanOrEqual(periodRect.left);
     expect(governance.getBoundingClientRect().left).toBeGreaterThanOrEqual(periodRect.right);
+  });
+
+  it('muestra badges numericos dinamicos en tarjetas editables, indicador de escritura y popover de guia de atajos', () => {
+    const turnoL: TipoTurnoConfig = {
+      codigo: 'L',
+      nombre: 'Libre / Descanso',
+      horario: '00:00 - 00:00',
+      horasOrdinarias: 0,
+      horasDiurnas: 0,
+      horasNocturnas: 0,
+      bgHex: '#f8fafc',
+      textHex: '#64748b',
+      borderHex: '#cbd5e1',
+      esAusencia: false,
+      esNocturnoPesado: false,
+      descuentaBancoHoras: false,
+    };
+    component.listaTurnosPaleta = [...turnosMock, turnoL];
+    component.bufferTecladoEstado = { texto: 'M', opciones: ['M6', 'M8'] };
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    // M8 -> 1, COMP -> 2, L -> 0 (VAC no recibe atajo)
+    expect(component.obtenerAtajoTurno('M8')).toBe('1');
+    expect(component.obtenerAtajoTurno('COMP')).toBe('2');
+    expect(component.obtenerAtajoTurno('L')).toBe('0');
+    expect(component.obtenerAtajoTurno('VAC')).toBeNull();
+
+    const hints = Array.from(el.querySelectorAll('.shift-detail-card .detail-key-hint')).map((n) =>
+      n.textContent?.trim(),
+    );
+    expect(hints).toEqual(['1', '2', '0']);
+    expect(component.construirTooltipPaleta(turnosMock[0])).toContain('Tecla [1]');
+    expect(component.construirTooltipPaleta(turnosMock[2])).not.toContain('Tecla [');
+
+    // Indicador flotante de escritura directa (type-ahead)
+    const hud = el.querySelector('.floating-typeahead-badge');
+    expect(hud).not.toBeNull();
+    expect(hud!.textContent).toContain('M6');
+    expect(hud!.textContent).toContain('M8');
+
+    // Popover de guía de atajos al pulsar ⌨️ y cierre con Escape
+    expect(el.querySelector('.shortcuts-guide-popover')).toBeNull();
+    const btnHelp = el.querySelector('.btn-shortcuts-help') as HTMLButtonElement;
+    expect(btnHelp).not.toBeNull();
+    btnHelp.click();
+    fixture.detectChanges();
+
+    const popover = el.querySelector('.shortcuts-guide-popover');
+    expect(popover).not.toBeNull();
+    expect(popover!.textContent).toContain('Atajos de teclado');
+    expect(popover!.textContent).toContain('M8');
+    expect(popover!.textContent).toContain('COMP');
+
+    component.onEscapeDocument();
+    fixture.detectChanges();
+    expect(el.querySelector('.shortcuts-guide-popover')).toBeNull();
+  });
+
+  it('construye tooltips de celda compactos (Opción 1) conservando tooltip en celdas vacías y eliminando textos extensos', () => {
+    const emp: any = { id: 'e1', nombre: 'Ana Pérez', categoria: 'Enfermería' };
+    const diaNormal: any = { dia: 15, esDomingo: false, esSabado: false };
+    const diaFestivo: any = { dia: 16, esDomingo: false, esSabado: false, festivo: { nombre: 'Independencia' } };
+    const turnoAdm: TipoTurnoConfig = {
+      ...turnosMock[0],
+      codigo: 'ADM',
+      nombre: 'Administrativo 8h',
+      horario: '08:00 - 17:00',
+      horaInicio: '08:00',
+      horaFin: '17:00',
+      recesoHabilitado: true,
+      recesoRemunerado: false,
+      recesoMaxSimultaneos: 1,
+      recesoTandasJson: [{ orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', duracionMin: 60 }],
+    };
+    component.catalogoTurnosMap = {
+      M8: turnosMock[0],
+      COMP: turnosMock[1],
+      ADM: turnoAdm,
+    };
+    component.servicios = [
+      servicioMock,
+      { id: 'srv-2', codigo: 'HOSP', nombre: 'Hospitalización', tipoAsistencia: 'HOSPITALIZACION', reqDia: 2, reqNoche: 1 },
+    ];
+    component.resumenSimultaneidadBreaks = {
+      totalAlertas: 1,
+      alertasPorDia: {},
+      ocupacionPorClave: {
+        '16::ADM::1': {
+          orden: 1,
+          etiqueta: 'T1',
+          inicio: '12:00',
+          fin: '13:00',
+          empleadosIds: ['e1', 'e2'],
+          asignados: 2,
+          maxSimultaneos: 1,
+          enAlerta: true,
+        },
+      },
+    };
+
+    // 1. Celda normal: 2 líneas limpias sin cargo ni etiqueta de familia
+    const ttNormal = component.construirTooltipCelda(emp, diaNormal, { codigo: 'M8' });
+    expect(ttNormal).toBe('Ana Pérez · Día 15\nM8 · Mañana Ordinario (07:00–15:00)');
+    expect(ttNormal).not.toContain('Enfermería');
+
+    // 2. Celda descanso 0h: sin horario ficticio
+    const ttDesc = component.construirTooltipCelda(emp, diaNormal, { codigo: 'COMP' });
+    expect(ttDesc).toBe('Ana Pérez · Día 15\nCOMP · Compensatorio Banco');
+
+    // 3. Celda con festivo, break traslapado, fijada, apoyo y nota: todo compacto sin CST ni párrafos
+    const ttFull = component.construirTooltipCelda(emp, diaFestivo, {
+      codigo: 'ADM',
+      fijada: true,
+      esRotacion: true,
+      nota: 'Cubre reunión',
+      breakTandaOrden: 1,
+    });
+    expect(ttFull).toBe(
+      'Ana Pérez · Día 16 · 🇨🇴 Independencia\n' +
+        'ADM · Administrativo 8h (08:00–17:00)\n' +
+        '🍽️ T1 12:00–13:00 · ⚠️ Traslape 2/1 · 📌 Fijada · 🔄 Apoyo\n' +
+        '💬 Cubre reunión'
+    );
+    expect(ttFull).not.toContain('CST');
+
+    // 4. Celda espejo en otro servicio
+    const ttEspejo = component.construirTooltipCelda(emp, diaNormal, {
+      codigo: 'M8',
+      servicioEjecutorId: 'srv-2',
+    });
+    expect(ttEspejo).toBe('Ana Pérez · Día 15\n📍 M8 en Hospitalización (HOSP) · Solo lectura');
+
+    // 5. Celda vacía conserva tooltip compacto
+    const ttVacia = component.construirTooltipCelda(emp, diaNormal, undefined);
+    expect(ttVacia).toBe('Ana Pérez · Día 15\nSin turno');
+
+    // 6. Opción 2 visual: nunca tapa el código con .break-mini-tag y solo muestra .break-overlap-corner si hay traslape
+    component.diasDelMes = [
+      { dia: 15, letraDia: 'L', esDomingo: false, esSabado: false } as any,
+      { dia: 16, letraDia: 'M', esDomingo: false, esSabado: false } as any,
+    ];
+    component.resumenSimultaneidadBreaks = {
+      totalAlertas: 1,
+      alertasPorDia: {},
+      ocupacionPorClave: {
+        '15::ADM::1': { orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', empleadosIds: ['e1'], asignados: 1, maxSimultaneos: 1, enAlerta: false },
+        '16::ADM::1': { orden: 1, etiqueta: 'T1', inicio: '12:00', fin: '13:00', empleadosIds: ['e1', 'e2'], asignados: 2, maxSimultaneos: 1, enAlerta: true },
+      },
+    };
+    component.filasCuadrante = [
+      {
+        empleado: { id: 'e1', nombre: 'Ana Pérez', categoria: 'Enfermería', horasContratoMes: 180, saldoBancoAnterior: 0, ultimoTurnoMesPrevio: 'L' },
+        celdas: {
+          15: { codigo: 'ADM', breakTandaOrden: 1 },
+          16: { codigo: 'ADM', breakTandaOrden: 1 },
+        },
+        horasTrabajadas: 16,
+        horasContratadasEfectivas: 180,
+        horasOtrosServicios: 0,
+        horasLocales: 16,
+        hod: 16, hon: 0, hdfd: 0, hdfn: 0,
+        diferenciaMes: 0, horasAmortizadasComp: 0, nuevoSaldoBanco: 0,
+        conteoNoches: 0, conteoDomFest: 0, causaCompensatorioDominical: false,
+      },
+    ];
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.break-mini-tag')).toBeNull();
+    expect(el.querySelector('#celda-e1-15 .break-overlap-corner')).toBeNull();
+    expect(el.querySelector('#celda-e1-16 .break-overlap-corner')).not.toBeNull();
+
+    // 7. Pastilla de traslape break en el footer es clicable y emite rebalancearBreaksMes
+    const balSpy = spyOn(component.rebalancearBreaksMes, 'emit');
+    const pillBreak = el.querySelector('button.kpi-break-alerta') as HTMLButtonElement | null;
+    expect(pillBreak).not.toBeNull();
+    pillBreak!.click();
+    expect(balSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('muestra los días hábiles del mes a la izquierda del periodo y las horas laborales del régimen predominante a la derecha (Opción A1)', () => {
+    component.mesSeleccionado = 11;
+    component.anioSeleccionado = 2026;
+    component.filasCuadrante = [
+      { empleado: { id: 'e1', nombre: 'Ana', horasContratoMes: 161 }, diasHabilesMes: 23, horasContratadasNominales: 161, horasSemanalesAplicadas: 42, empresaNombre: 'Temp Salud', celdas: {} },
+      { empleado: { id: 'e2', nombre: 'Luis', horasContratoMes: 161 }, diasHabilesMes: 23, horasContratadasNominales: 161, horasSemanalesAplicadas: 42, empresaNombre: 'Temp Salud', celdas: {} },
+      { empleado: { id: 'e3', nombre: 'Marta', horasContratoMes: 168.67 }, diasHabilesMes: 23, horasContratadasNominales: 168.67, horasSemanalesAplicadas: 44, empresaNombre: 'ESE Planta', celdas: {} },
+    ];
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    const dhPill = el.querySelector('.period-stepper-row .period-meta-dh') as HTMLElement | null;
+    const horasPill = el.querySelector('.period-stepper-row .period-meta-horas') as HTMLElement | null;
+    const stepper = el.querySelector('.period-stepper-row .month-stepper-toolbar') as HTMLElement | null;
+    expect(dhPill).not.toBeNull();
+    expect(horasPill).not.toBeNull();
+    expect(stepper).not.toBeNull();
+    expect(dhPill!.querySelector('.pm-unit')?.textContent?.trim()).toBe('Días hábil');
+    expect(dhPill!.querySelector('.pm-val')?.textContent?.trim()).toBe('23');
+    expect(horasPill!.querySelector('.pm-unit')?.textContent?.trim()).toBe('Horas labor');
+    expect(horasPill!.querySelector('.pm-val')?.textContent?.trim()).toBe('161h');
+    expect(horasPill!.getAttribute('title')).toContain('Temp Salud');
+    expect(horasPill!.getAttribute('title')).toContain('ESE Planta');
+    // Orden visual: D.H. izquierda -> selector de mes -> Horas derecha
+    expect(dhPill!.getBoundingClientRect().right).toBeLessThanOrEqual(stepper!.getBoundingClientRect().left);
+    expect(horasPill!.getBoundingClientRect().left).toBeGreaterThanOrEqual(stepper!.getBoundingClientRect().right);
   });
 });

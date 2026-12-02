@@ -163,6 +163,7 @@ export class CatalogosSsoStore {
 
   readonly empleadosActualizados$ = new Subject<EmpleadoHospital[]>();
   readonly empresasActualizadas$ = new Subject<void>();
+  readonly catalogoTurnosActualizado$ = new Subject<void>();
 
   readonly empresasPendientes = computed<EmpresaContratante[]>(() =>
     this.empresas().filter((e) => e.estadoConfiguracion === 'PENDIENTE_REGLAS')
@@ -612,14 +613,23 @@ export class CatalogosSsoStore {
     this.empleadosActualizados$.next(emps);
   }
 
-  aplicarCatalogoTurnosDesdeDb(turnosDb: any[]): void {
+  aplicarCatalogoTurnosDesdeDb(turnosDb: any[], reemplazarCompleto = false): void {
     if (!Array.isArray(turnosDb) || turnosDb.length === 0) return;
+    const aliasLegacy = ['M', 'T', 'N', 'G12'];
     this.catalogoTurnosMap.update((actual) => {
-      const copia = { ...actual };
+      const copia: Record<string, TipoTurnoConfig> = reemplazarCompleto ? {} : { ...actual };
+      if (reemplazarCompleto) {
+        for (const alias of aliasLegacy) {
+          const defAlias = actual[alias] ?? CATALOGO_TURNOS[alias];
+          if (defAlias) {
+            copia[alias] = { ...defAlias, visibleEnPaleta: false };
+          }
+        }
+      }
       for (const t of turnosDb) {
         const cod = (t.codigo || '').toUpperCase();
         if (!cod || cod === 'BLANCO') continue;
-        const existente = copia[cod];
+        const existente = actual[cod] ?? CATALOGO_TURNOS[cod];
         const tema = resolverTemaColor(
           t.colorHex || existente?.bgHex,
           this.temasColorTurno
@@ -2154,6 +2164,7 @@ export class CatalogosSsoStore {
           if (respDb) {
             this.aplicarCatalogoTurnosDesdeDb([respDb]);
           }
+          this.catalogoTurnosActualizado$.next();
           this.notificacion.mostrar(`✅ Turno [${codigo}] "${nombre}" guardado y liquidación actualizada.`);
           this.limpiarFormularioTurno();
         },
