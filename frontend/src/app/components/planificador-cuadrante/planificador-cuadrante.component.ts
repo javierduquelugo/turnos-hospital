@@ -1251,6 +1251,28 @@ export class PlanificadorCuadranteComponent implements OnDestroy {
     }
   }
 
+  @HostListener('document:keydown.f2', ['$event'])
+  onF2Document(event: KeyboardEvent): void {
+    if (!this.celdaEnfocada) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.celdaHovered = null;
+    this.abrirInspectorCelda.emit({
+      empId: this.celdaEnfocada.empId,
+      dia: this.celdaEnfocada.dia,
+    });
+  }
+
   get mapaAtajosPaleta(): MapaAtajosPaleta {
     return construirAtajosNumericosPaleta(this.listaTurnosPaleta);
   }

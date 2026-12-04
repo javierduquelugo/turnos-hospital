@@ -552,4 +552,22 @@ describe('PlanificadorCuadranteComponent (Switch Compacto / Nombres y Horarios)'
     expect(dhPill!.getBoundingClientRect().right).toBeLessThanOrEqual(stepper!.getBoundingClientRect().left);
     expect(horasPill!.getBoundingClientRect().left).toBeGreaterThanOrEqual(stepper!.getBoundingClientRect().right);
   });
+
+  it('abre el Inspector de Celda con F2 global si hay celdaEnfocada aunque el foco esté fuera del td, e ignora inputs', () => {
+    const inspectorSpy = spyOn(component.abrirInspectorCelda, 'emit');
+    component.celdaEnfocada = { empId: 'e1', dia: 12 };
+    fixture.detectChanges();
+
+    // F2 en el documento (p. ej. foco en un botón del toolbar/footer) -> emite abrirInspectorCelda
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+    expect(inspectorSpy).toHaveBeenCalledWith({ empId: 'e1', dia: 12 });
+
+    // F2 mientras el usuario escribe en un <input> -> no abre inspector
+    inspectorSpy.calls.reset();
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+    document.body.removeChild(input);
+    expect(inspectorSpy).not.toHaveBeenCalled();
+  });
 });
