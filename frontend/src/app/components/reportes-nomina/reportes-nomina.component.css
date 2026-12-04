@@ -238,3 +238,41 @@
   color: #64748b;
   white-space: nowrap;
 }
+
+@media (max-width: 768px) {
+  .reportes-header-bar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .reportes-controls-row {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .reportes-controls-row .control-item {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .report-search-input {
+    width: 100%;
+  }
+
+  .report-subtabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .report-subtabs .config-subtab-btn {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    padding: 8px 6px;
+    font-size: 11.5px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+}

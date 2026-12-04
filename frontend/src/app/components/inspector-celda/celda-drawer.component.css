@@ -1049,3 +1049,28 @@
   font-size: 11px;
   padding: 4px 9px;
 }
+
+@media (max-width: 768px) {
+  .drawer-backdrop {
+    z-index: 10010;
+  }
+
+  .celda-drawer-panel {
+    width: 100vw;
+    max-width: 100vw;
+    z-index: 10020;
+  }
+
+  .drawer-body {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .btn-drawer-close {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}

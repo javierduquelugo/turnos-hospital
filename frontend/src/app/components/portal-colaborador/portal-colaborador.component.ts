@@ -476,13 +476,13 @@ export interface DatosEmpleadoPortal {
           } @else {
             <div class="weekly-calendar-grid">
             <!-- Cabecera de los 7 días de la semana -->
-            <div class="weekday-header">Lunes</div>
-            <div class="weekday-header">Martes</div>
-            <div class="weekday-header">Miércoles</div>
-            <div class="weekday-header">Jueves</div>
-            <div class="weekday-header">Viernes</div>
-            <div class="weekday-header sat-header">Sábado</div>
-            <div class="weekday-header sun-header">Domingo</div>
+            <div class="weekday-header"><span class="dow-full">Lunes</span><span class="dow-short" aria-hidden="true">L</span></div>
+            <div class="weekday-header"><span class="dow-full">Martes</span><span class="dow-short" aria-hidden="true">M</span></div>
+            <div class="weekday-header"><span class="dow-full">Miércoles</span><span class="dow-short" aria-hidden="true">X</span></div>
+            <div class="weekday-header"><span class="dow-full">Jueves</span><span class="dow-short" aria-hidden="true">J</span></div>
+            <div class="weekday-header"><span class="dow-full">Viernes</span><span class="dow-short" aria-hidden="true">V</span></div>
+            <div class="weekday-header sat-header"><span class="dow-full">Sábado</span><span class="dow-short" aria-hidden="true">S</span></div>
+            <div class="weekday-header sun-header"><span class="dow-full">Domingo</span><span class="dow-short" aria-hidden="true">D</span></div>
 
             <!-- Celdas vacías previas al Día 1 para cuadrar la primera semana -->
             @for (slot of celdasOffsetInicioMes; track slot) {
@@ -534,10 +534,10 @@ export interface DatosEmpleadoPortal {
                       <span class="emp-extra-pend-tag" title="Reporte de tiempo adicional en revisión">⏳</span>
                     }
                     @if (d.festivo) {
-                      <span class="emp-festivo-tag" [title]="d.festivo.nombre">🇨🇴 Festivo</span>
+                      <span class="emp-festivo-tag" [title]="d.festivo.nombre">🇨🇴<span class="tag-text"> Festivo</span></span>
                     }
                     @if (srvDia?.esRotacion) {
-                      <span class="emp-rot-tag" title="Personal de apoyo en otro servicio">🔄 Apoyo</span>
+                      <span class="emp-rot-tag" title="Personal de apoyo en otro servicio">🔄<span class="tag-text"> Apoyo</span></span>
                     }
                     @if (celdaMia?.fijada) {
                       <span class="emp-pin-tag" title="📌 Turno fijado por coordinación">📌</span>

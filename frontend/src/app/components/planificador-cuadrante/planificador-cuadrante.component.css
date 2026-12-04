@@ -2318,3 +2318,136 @@ tr.row-hovered td.matrix-cell:not(.cell-focused)::after,
   margin-left: 1px;
   vertical-align: super;
 }
+
+/* ========================================================================= */
+/* RESPONSIVE MÓVIL (<= 680px)                                               */
+/* ========================================================================= */
+@media (max-width: 680px) {
+  .toolbar-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px 8px;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .toolbar-zone-context,
+  .toolbar-zone-period,
+  .toolbar-zone-right,
+  .toolbar-zone-tools,
+  .toolbar-zone-governance {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .toolbar-zone-context {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .toolbar-zone-context .control-item,
+  .control-item-servicio {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .control-item select.select-servicio,
+  .select-servicio {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .toolbar-zone-period {
+    display: flex;
+    justify-content: center;
+  }
+
+  .period-stepper-row {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .period-meta-pill {
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+
+  .toolbar-zone-right {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .toolbar-zone-tools,
+  .toolbar-zone-governance {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .toolbar-divider {
+    display: none;
+  }
+
+  /* Paleta deslizable horizontalmente en móvil sin recortar chips */
+  .thurni-palette-bar.is-detailed {
+    padding: 5px 8px;
+  }
+
+  .palette-detail-panel {
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    align-items: center;
+    padding: 5px 6px;
+    gap: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .palette-detail-groups {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    width: max-content;
+  }
+
+  .palette-detail-groups .detail-shift-card {
+    flex-shrink: 0;
+  }
+
+  /* Columna sticky de colaborador más compacta para mostrar más días en 390px */
+  .col-sticky-emp {
+    min-width: 112px;
+    max-width: 124px;
+    width: 118px;
+    padding: 2px 5px !important;
+  }
+
+  .col-emp-header > span {
+    font-size: 11.5px;
+  }
+
+  .emp-name {
+    font-size: 11px;
+  }
+
+  .col-meta-efectiva,
+  .col-empalme {
+    position: static !important;
+  }
+}

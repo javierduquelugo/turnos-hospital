@@ -74,11 +74,15 @@ import { CommonModule } from '@angular/common';
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
     }
     .modal-header h3 {
       font-size: 16px;
       font-weight: 700;
       margin: 0;
+      min-width: 0;
+      flex: 1;
+      line-height: 1.3;
     }
     .modal-header button {
       background: transparent;
@@ -87,6 +91,13 @@ import { CommonModule } from '@angular/common';
       font-size: 16px;
       cursor: pointer;
       padding: 4px;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      flex-shrink: 0;
     }
     .modal-header button:hover {
       color: #ffffff;
